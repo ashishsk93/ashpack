@@ -695,6 +695,9 @@ test('markdown: marks nest, fences take info and longer runs, items and quotes g
   expect(listed[2]).toMatchObject({ kind: 'item', spans: [{ text: 'one goes on', kind: 'plain' }] })
   // `>` lines are one quote, a bare `>` between its paragraphs.
   expect(parseBlocks('> a\n> b\n>\n> c')).toEqual([{ kind: 'quote', lines: [[{ text: 'a b', kind: 'plain' }], [{ text: 'c', kind: 'plain' }]] }])
+  // A list in a quote keeps a row per item, its wrapped lines joined.
+  const rows = (md: string) => parseBlocks(md).flatMap(b => (b.kind === 'quote' ? b.lines.map(l => l.map(s => s.text).join('')) : []))
+  expect(rows('> Hi:\n> 1. one\n> more\n> 2. two\n> - three')).toEqual(['Hi:', '1. one more', '2. two', '- three'])
   // A table's cells as plain text; the app's own block gets a fence longer than any inside.
   expect(tableOf('| [a](https://u.dev) | *b* | x<br>y |\n|---|---|---|\n| **c** | _d_ | `e\\|f` |')).toEqual({ header: ['a', 'b', 'x y'], rows: [['c', 'd', 'e|f']] })
   expect(fenceOf('md', 'a\n```\nb')).toBe('````md\na\n```\nb\n````')

@@ -83,7 +83,8 @@ const quoted = (lines: readonly string[], i: number) => {
         lines: body
           .join('\n')
           .split(/\n\s*\n/)
-          .map(para => para.split('\n').map(l => l.trim()).join(' ').trim())
+          // A list item starts its own row; other lines join the row above.
+          .flatMap(para => para.split(/\n(?=\s*(?:[-*+]|\d+[.)])\s)/).map(row => row.split('\n').map(l => l.trim()).join(' ').trim()))
           .filter(para => para !== '')
           .map(parseInline),
       }
