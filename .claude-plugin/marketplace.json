@@ -8,7 +8,7 @@
     {
       "name": "ashpack",
       "source": "./plugins/ashpack",
-      "description": "The host: one drawer with a page per mod, one strip with a chip per mod."
+      "description": "The host: one drawer with a page per mod."
     },
     {
       "name": "ashpack-status",

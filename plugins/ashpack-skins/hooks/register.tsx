@@ -631,7 +631,8 @@ export const register: Register = on => {
   })
 
   // The Skins page of the AshPack drawer: drawn after the pages of the mods beneath.
-  on('ui.render', { component: 'Pane', requestId: DRAWER }, async ($, e, next) => {
+  // The drawer is the host's pane: `plugin: '*'`, as a hook naming no plugin hears its own panes alone.
+  on('ui.render', { component: 'Pane', requestId: DRAWER, plugin: '*' }, async ($, e, next) => {
     const below = await next(e)
     const { Box } = $.ui.resolve(e)
     return (

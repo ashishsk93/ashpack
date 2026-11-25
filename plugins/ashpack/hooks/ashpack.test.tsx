@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { Plugin } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-import { findChips, findPages, misplaced, stepTab, withHostFirst, withoutChips } from './format'
+import { findPages, misplaced, stepTab, withHostFirst } from './format'
 
 const SURFACES = ['terminal', 'desktop'] as const
 const FULL = { columns: 160, rows: 50, isFullscreen: true } as never
@@ -18,20 +18,12 @@ const PANE_PROPS = {
   placement: 'inline',
   scroll: { offset: 0, bodyRows: 12, contentRows: 12 },
 } as never
-const BAND_PROPS = { hasSurvey: false, isWorking: false, maxRows: 10, bodyColumns: 140, scroll: { offset: 0, bodyRows: 10, contentRows: 0 }, view: {} } as never
 
-test('helpers: pages, chips, plugin order, tabs', () => {
+test('helpers: pages, plugin order, tabs', () => {
   const page = (label: string, text: string) => ({ type: 'Box', props: { key: `ashpack-page:${label}` }, children: [text] })
   const tree = { type: 'Box', props: {}, children: [{ type: 'Box', props: {}, children: [page('Baton', 'b')] }, page('Skins', 's'), page('skins', 'dup'), page('Home', 'x')] }
   expect(findPages(tree).map(p => `${p.id}:${p.label}:${flatten(p.tree)}`)).toEqual(['baton:Baton:b', 'skins:Skins:s'])
   expect(findPages('engine text')).toEqual([])
-
-  // Chips: lifted out of the band tree, which keeps the rest.
-  const chip = (label: string) => ({ type: 'Box', props: { key: `ashpack-chip:${label}` }, children: [label] })
-  const band = { type: 'Box', props: {}, children: [{ type: 'Box', props: {}, children: [chip('ctx'), chip('week')] }, { type: 'Text', props: {}, children: ['other'] }] }
-  expect(findChips(band).map(c => c.label)).toEqual(['ctx', 'week'])
-  expect(flatten(withoutChips(band))).toBe('other')
-  expect(findChips(withoutChips(band))).toEqual([])
 
   // Order: the host must be first; the fix moves it there and keeps the rest.
   expect(misplaced({ 'ashpack@ashpack': true, 'baton@baton-mods': true })).toBe(false)
@@ -104,40 +96,6 @@ test('the footer opens the drawer: a side pane with Home and a page per mod; the
     await footer.unmount()
     opened.length = 0
     pressed = 0
-  }
-})
-
-test('the strip lifts the chips of the mods beneath into one row', async ($, on) => {
-  mock.store(on)
-  on('settings.read', () => ({ value: { enabledPlugins: { 'ashpack@ashpack': true } } }))
-  on('ui.toast', () => ({ value: undefined }))
-  // Stands in for two mods, each with a chip in its band tree, one with a row of its own too.
-  on('ui.render', { component: 'AbovePrompt' }, ($, e) => {
-    const { Box, Text } = $.ui.resolve(e)
-    return (
-      <Box flexDirection="column">
-        <Box key="ashpack-chip:ctx">
-          <Text>ctx 42%</Text>
-        </Box>
-        <Text>a row of its own</Text>
-        <Box key="ashpack-chip:baton">
-          <Text>baton · 2</Text>
-        </Box>
-      </Box>
-    )
-  })
-  for (const surface of SURFACES) {
-    const band = await $.ui.mount({ plugin: 'ashpack', surface, component: 'AbovePrompt', viewport: FULL, props: BAND_PROPS })
-    const tree = await band.drawn()
-    const text = flatten(tree)
-    expect(text).toContain('ctx 42%')
-    expect(text).toContain('baton · 2')
-    expect(text).toContain('a row of its own')
-    // Each chip once, in the strip (the first row), the rest beneath.
-    expect(text.split('ctx 42%').length).toBe(2)
-    expect(text.indexOf('baton · 2')).toBeLessThan(text.indexOf('a row of its own'))
-    expect(JSON.stringify(tree)).toContain('"flexWrap":"wrap"')
-    await band.unmount()
   }
 })
 

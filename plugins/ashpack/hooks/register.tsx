@@ -2,14 +2,13 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderElement, RenderInput } from 'claude-code'
 
 import type { Page } from './format'
-import { ACCENT, findChips, findPages, HOST, misplaced, stepTab, withHostFirst, withoutChips } from './format'
+import { ACCENT, findPages, HOST, misplaced, stepTab, withHostFirst } from './format'
 
-// AshPack: the host. One side panel (the drawer) with a page per mod, and one strip
-// above the prompt with a chip per mod, so mods do not fight for the footer or the band.
-// It draws nothing of its own but the drawer, the footer button and the strip; the
-// status chips, compact mode and skins are mods of their own that adopt it.
-// The host must be outermost (first in enabledPlugins): the pages and chips of the
-// mods beneath it are in the trees `next(e)` hands it.
+// AshPack: the host. One side panel (the drawer) with a page per mod, so mods do not
+// fight for the footer. It draws nothing of its own but the drawer and the footer button;
+// the status chips, compact mode and skins are mods of their own that adopt it.
+// The host must be outermost (first in enabledPlugins): the pages of the mods beneath it
+// are in the tree `next(e)` hands it.
 
 const DRAWER = 'ashpack' // the drawer pane's id; mods hook its render to add a page
 const DRAWER_COLUMNS = 64
@@ -103,7 +102,7 @@ function homePage($: EngineInterface, e: PaneInput, pages: readonly Page[], misp
         <Box flexDirection="column" borderStyle="round" borderColor="#a87700" paddingX={1}>
           <Text bold>Another mod sits above AshPack</Text>
           <Text dimColor wrap="wrap">
-            The drawer holds the pages and chips of the mods beneath it only. Put "{HOST}" first in enabledPlugins in ~/.claude/settings.json, or:
+            The drawer holds the pages of the mods beneath it only. Put "{HOST}" first in enabledPlugins in ~/.claude/settings.json, or:
           </Text>
           <Button key="fix-order" plain label="↑ move AshPack first" onPress={() => fixOrder($)} />
         </Box>
@@ -122,7 +121,7 @@ function homePage($: EngineInterface, e: PaneInput, pages: readonly Page[], misp
         )}
       </Box>
       <Text dimColor wrap="wrap">
-        A mod joins with one Box keyed "ashpack-page:Label" in the drawer, or "ashpack-chip:label" in the strip above the prompt. See ADOPTING.md in the ashpack repo.
+        A mod joins with one Box keyed "ashpack-page:Label" in the drawer. See ADOPTING.md in the ashpack repo.
       </Text>
     </Box>
   )
@@ -205,23 +204,6 @@ export const register: Register = on => {
           <Text color={accent}>◆ </Text>
           <Button key="ashpack" plain label={isOpen ? 'AshPack ◂' : 'AshPack ▸'} onPress={() => (isOpen ? closeDrawer($) : openDrawer($))} />
         </Box>
-      </Box>
-    )
-  })
-
-  // ── the strip above the prompt: the chips of the mods beneath, in one row ──
-  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    const below = await next(e)
-    const chips = findChips(below)
-    if (chips.length === 0) return below
-    const { Box } = $.ui.resolve(e)
-    const isTerminal = e.surface === 'terminal'
-    return (
-      <Box flexDirection="column">
-        <Box flexWrap="wrap" columnGap={isTerminal ? 2 : 3} rowGap={isTerminal ? 0 : 1}>
-          {chips.map(c => c.tree as RenderElement)}
-        </Box>
-        {withoutChips(below) as RenderElement | null}
       </Box>
     )
   })

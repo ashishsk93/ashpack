@@ -52,7 +52,8 @@ export const register: Register = on => {
   })
 
   // The page: keyed for the host to find in the drawer; the same tree in the own pane.
-  on('ui.render', { component: 'Pane', requestId: [DRAWER, PANE] }, async (\$, e, next) => {
+  // plugin '*': the drawer is the host's pane; a hook naming no plugin hears its own panes alone.
+  on('ui.render', { component: 'Pane', requestId: [DRAWER, PANE], plugin: '*' }, async (\$, e, next) => {
     const below = e.requestId === DRAWER ? await next(e) : null // the pages of the mods after this one
     const { Box, Text } = \$.ui.resolve(e)
     return (
@@ -64,27 +65,13 @@ export const register: Register = on => {
       </Box>
     )
   })
-
-  // A chip in the strip above the prompt: keyed for the host to lift; a row of its own without it.
-  on('ui.render', { component: 'AbovePrompt' }, async (\$, e, next) => {
-    const below = await next(e)
-    const { Box, Text } = \$.ui.resolve(e)
-    return (
-      <Box flexDirection="column">
-        <Box key="ashpack-chip:$name">
-          <Text dimColor>$name</Text>
-        </Box>
-        {below}
-      </Box>
-    )
-  })
 }
 TS
 
 cat > "$dir/hooks/$name.test.tsx" <<TS
 import { expect, test } from 'claude-code/testing'
 
-test('the page is keyed for the AshPack drawer, and the chip for its strip', async (\$, on) => {
+test('the page is keyed for the AshPack drawer', async (\$, on) => {
   on('ui.render', { component: 'Pane', requestId: 'ashpack' }, (\$, e) => {
     const { Box } = \$.ui.resolve(e)
     return <Box />

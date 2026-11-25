@@ -202,7 +202,6 @@ function drawChips($: EngineInterface, e: StatusSite, data: StatusData, now: num
   return (
     <Box flexWrap="wrap" columnGap={isTerminal ? 2 : 3} rowGap={isTerminal ? 0 : 1}>
       {chips.map(({ id, cell }, c) => (
-        // Keyed for the AshPack host, which lifts each chip into its strip.
         <Box key={`ashpack-chip:${id}`} alignItems="center">
           {cell.map((sp, i) => {
             const key = `cell-${c}-${i}`
@@ -783,8 +782,9 @@ export const register: Register = on => {
   })
 
   // The Activity and Status pages: in the AshPack drawer (the host finds them by their keys),
-  // and each in a pane of this mod's own when there is no host.
-  on('ui.render', { component: 'Pane', requestId: [DRAWER, PANE, ACTIVITY_PANE] }, async ($, e, next) => {
+  // and each in a pane of this mod's own when there is no host. The drawer is the host's pane:
+  // `plugin: '*'`, as a hook naming no plugin hears its own panes alone.
+  on('ui.render', { component: 'Pane', requestId: [DRAWER, PANE, ACTIVITY_PANE], plugin: '*' }, async ($, e, next) => {
     const { Box } = $.ui.resolve(e)
     if (e.requestId === ACTIVITY_PANE) return <Box paddingX={1}>{await activityPage($, e, e.props.bodyColumns - 2)}</Box>
     const below = e.requestId === DRAWER ? await next(e) : null

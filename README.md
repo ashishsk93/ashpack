@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/title.svg" alt="AshPack" width="300"></p>
 
-<p align="center">One drawer and one strip, shared by all your Claude Code mods.<br/>So they stop fighting over the footer and the band above the prompt.</p>
+<p align="center">One drawer, shared by all your Claude Code mods.<br/>So they stop fighting over the footer.</p>
 
 <p align="center">
   <a href="https://github.com/ashishsk93/ashpack/releases"><img alt="release" src="https://img.shields.io/github/v/release/ashishsk93/ashpack?label=release&color=8b5cf6"></a>
@@ -13,10 +13,9 @@
 
 ## Why
 
-Every Claude Code mod wants the same two places: the footer and the row above the prompt. Three mods, three rows. AshPack is a host for those places:
+Every Claude Code mod wants the same place for its settings and controls: the footer. Three mods, three buttons. AshPack is a host for them:
 
 - **The drawer**: a side panel with a tab per mod. Each mod's settings and controls live on its own page.
-- **The strip**: one row above the prompt. Each mod puts a short chip there instead of a row of its own.
 
 A mod joins with a single keyed Box; see [ADOPTING.md](ADOPTING.md). No import, no dependency: the host reads the trees the other mods draw. The host draws nothing else.
 
@@ -24,11 +23,11 @@ A mod joins with a single keyed Box; see [ADOPTING.md](ADOPTING.md). No import, 
 
 | Mod | What it does | Command |
 | --- | --- | --- |
-| **ashpack** | The host: the drawer, the footer button `◆ AshPack ▸`, the strip | `/ashpack [page]` |
+| **ashpack** | The host: the drawer and the footer button `◆ AshPack ▸` | `/ashpack [page]` |
 | **ashpack-status** | Status chips (model, branch, context, usage, and repo chips you can turn on), compact mode with a working popup, and an Activity page of every turn's tool calls | `/ashstatus [activity\|compact\|chips]` |
 | **ashpack-skins** | Sixteen skins for prompts, replies, tool rows, cards, charts and the spinner, dark or light | `/skin [name\|on\|off\|dark\|light\|charts on\|charts off]` |
 
-Each works alone; together they share the drawer and the strip. [Baton](https://github.com/ashishsk93/baton-mods) adopts the drawer too.
+Each works alone; together they share the drawer. [Baton](https://github.com/ashishsk93/baton-mods) adopts the drawer too.
 
 ## Install
 
@@ -40,7 +39,7 @@ In a Claude Code session:
 /plugin install ashpack-skins --marketplace ashishsk93/ashpack
 ```
 
-Answer `y` to add the marketplace, pick a scope, then `/reload-plugins`. Install `ashpack` first: the host must be the first entry in `enabledPlugins` to see the other mods' pages and chips. If it is not, the drawer's Home page says so and offers `↑ move AshPack first`.
+Answer `y` to add the marketplace, pick a scope, then `/reload-plugins`. Install `ashpack` first: the host must be the first entry in `enabledPlugins` to see the other mods' pages. If it is not, the drawer's Home page says so and offers `↑ move AshPack first`.
 
 Update with `claude plugin marketplace update ashpack`, then `claude plugin update <mod>@ashpack`.
 
@@ -48,7 +47,7 @@ Update with `claude plugin marketplace update ashpack`, then `claude plugin upda
 
 <p align="center"><img src="docs/ashpack.webp" alt="AshPack: the chips gather in one strip above the prompt, the drawer opens with a tab per mod, each mod's page, and the install command" width="880"></p>
 
-The drawer (`◆ AshPack ▸` in the footer, or `/ashpack`), with **Home** and a tab per mod; the strip above the prompt with a chip per mod; the plugin-order check with its one-click fix. The page shown and the open state are kept across sessions. [Read more.](plugins/ashpack/README.md)
+The drawer (`◆ AshPack ▸` in the footer, or `/ashpack`), with **Home** and a tab per mod; the plugin-order check with its one-click fix. The page shown and the open state are kept across sessions. [Read more.](plugins/ashpack/README.md)
 
 ## ashpack-status · chips and compact mode
 
@@ -62,10 +61,10 @@ One row of chips: model, branch, context and usage, with segment bars that go gr
 
 Catppuccin, Dracula, Nord, Gruvbox, Tokyo Night, Rosé Pine, Solarized, One, Everforest, GitHub, Kanagawa, Monokai, Ayu, Night Owl, Poimandres and Mono, dark or light. The status chips and the working popup draw in the skin's colours too. Text colors only. In the desktop app, tool calls become rows with icons, edits diff cards, shell output terminal cards, and code and tables cards with a Copy button. ` ```mermaid ` fences draw as charts on both surfaces: flowcharts, sequence, state, class and ER diagrams, mind maps, pies, bar and line charts, timelines, Gantt and quadrant charts. Diff fences, alerts and task lists draw too. [Read more.](plugins/ashpack-skins/README.md)
 
-## Give your mod a page and a chip
+## Give your mod a page
 
 ```tsx
-on('ui.render', { component: 'Pane', requestId: 'ashpack' }, async ($, e, next) => {
+on('ui.render', { component: 'Pane', requestId: 'ashpack', plugin: '*' }, async ($, e, next) => {
   const below = await next(e) // keep the pages of the mods after yours
   const { Box, Text } = $.ui.resolve(e)
   return (
@@ -79,7 +78,7 @@ on('ui.render', { component: 'Pane', requestId: 'ashpack' }, async ($, e, next) 
 })
 ```
 
-A chip is the same idea in the band above the prompt: a Box keyed `ashpack-chip:hello`. Both work without the host too: the chip becomes a row of its own, and the page can go in a pane of yours. [ADOPTING.md](ADOPTING.md) has the whole protocol, the fallback, and the plugin-order rule. `scripts/new-mod.sh <name> "description" --page` scaffolds a mod that already does all of it.
+The page works without the host too: it can go in a pane of yours. [ADOPTING.md](ADOPTING.md) has the whole protocol, the fallback, and the plugin-order rule. `scripts/new-mod.sh <name> "description" --page` scaffolds a mod that already does all of it.
 
 ## Develop
 
