@@ -133,12 +133,106 @@ export const tableOf = (markdown: string): Table => {
   return { header, rows: rest.map(cells).map(r => Array.from({ length: header.length }, (_, i) => r[i] ?? '')) }
 }
 
-// Each column's width in characters: its longest cell, all scaled down together to fit
-// `room` with `gap` between them, and at least 3.
+// Each column's width in cells, to fit `room` with `gap` between them: a column within its
+// share of the room keeps its longest cell, the wider ones split what is left and wrap. At least 3.
 export const columnWidths = (t: Table, room: number, gap: number): number[] => {
-  const natural = t.header.map((h, c) => Math.max([...h].length, ...t.rows.map(r => [...(r[c] ?? '')].length)))
-  const scale = Math.min(1, (room - gap * (natural.length - 1)) / Math.max(1, natural.reduce((a, b) => a + b, 0)))
-  return natural.map(w => Math.max(3, w * scale))
+  const natural = t.header.map((h, c) => Math.max(cells(h), ...t.rows.map(r => cells(r[c] ?? ''))))
+  const widths = [...natural]
+  let left = room - gap * (natural.length - 1)
+  natural
+    .map((w, c) => ({ w, c }))
+    .sort((a, b) => a.w - b.w)
+    .forEach(({ w, c }, i) => {
+      widths[c] = Math.max(3, Math.min(w, Math.floor(left / (natural.length - i))))
+      left -= widths[c]
+    })
+  return widths
+}
+
+// A table row as the lines it takes: each line the row's cells side by side, each cell
+// wrapped to its column's width, so no cell loses text.
+export const rowLines = (r: readonly string[], widths: readonly number[]): string[][] => {
+  const wrapped = r.map((v, c) => wrapWords(v, widths[c] ?? 3))
+  return Array.from({ length: Math.max(1, ...wrapped.map(w => w.length)) }, (_, k) => wrapped.map(w => w[k] ?? ''))
+}
+
+// How many of `heights` (a line and its wraps, a table row and its lines) fit in `room`
+// rows, whole; one at least, so a card always shows something.
+const fitting = (heights: readonly number[], room: number): number => {
+  let used = 0
+  let n = 0
+  while (n < heights.length && used + (heights[n] ?? 0) <= room) used += heights[n++] ?? 0
+  return Math.max(n, Math.min(1, heights.length))
+}
+
+// ── text width, in cells ──
+
+// CJK, Hangul, fullwidth forms and emoji take two cells; combining marks, joiners and
+// variation selectors none.
+const WIDE = /[\u1100-\u115f\u2e80-\u303e\u3041-\u33ff\u3400-\u4dbf\u4e00-\u9fff\ua000-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6\u{20000}-\u{3fffd}]|\p{Emoji_Presentation}/u
+const ZERO = /\p{M}|\p{Emoji_Modifier}|[\u200b-\u200f\u2060\ufe00-\ufe0f]/u
+const ASCII = /^[\x20-\x7e]*$/
+
+// How many cells `t` takes in a terminal (and in monospace on the card): a glyph a ZWJ
+// joins on shares its neighbour's.
+export const cells = (t: string): number => {
+  if (ASCII.test(t)) return t.length
+  let n = 0
+  let isJoined = false
+  for (const ch of t) {
+    n += isJoined || ZERO.test(ch) ? 0 : WIDE.test(ch) ? 2 : 1
+    isJoined = ch === '\u200d'
+  }
+  return n
+}
+
+// The widest of some lines, in cells.
+export const widest = (lines: readonly string[]): number => lines.reduce((a, l) => Math.max(a, cells(l)), 0)
+
+// `t` in at most `n` cells, marked `…` where it lost text; never half a glyph.
+export const clip = (t: string, n: number): string => {
+  if (cells(t) <= n) return t
+  if (n <= 0) return ''
+  let out = ''
+  let w = 0
+  for (const ch of t) {
+    const cw = cells(ch)
+    if (w + cw > n - 1) break
+    out += ch
+    w += cw
+  }
+  return `${out}…`
+}
+
+// A word wider than `max` cells in pieces that fit: a long name, or a run of CJK text.
+export const pieces = (word: string, max: number): string[] => {
+  if (cells(word) <= max) return [word]
+  const out: string[] = []
+  let cur = ''
+  let w = 0
+  for (const ch of word) {
+    const cw = cells(ch)
+    if (w + cw > max && cur) {
+      out.push(cur)
+      cur = ''
+      w = 0
+    }
+    cur += ch
+    w += cw
+  }
+  return [...out, cur]
+}
+
+// Words to lines of at most `max` cells; past `lines` lines, the last ends in `…`.
+export const wrapWords = (t: string, max: number, lines = Infinity): string[] => {
+  const all = t
+    .split(' ')
+    .flatMap(word => pieces(word, max))
+    .reduce<string[]>((acc, word) => {
+      const last = acc.at(-1)
+      return last !== undefined && cells(`${last} ${word}`) <= max ? [...acc.slice(0, -1), `${last} ${word}`] : [...acc, word]
+    }, [])
+  return all.length <= lines ? all : [...all.slice(0, lines - 1), clip(`${all[lines - 1] ?? ''}…`, max).replace(/\s+…$/, '…')]
 }
 
 // ── a little syntax colouring for code cards ──
@@ -169,6 +263,27 @@ export const tokens = (line: string, lang: string): Token[] => {
   return out
 }
 
+// A line's tokens in rows of at most `max` cells, cut where a row fills, each piece
+// keeping its token's colour. An empty line is one empty row.
+export const wrapTokens = (toks: readonly Token[], max: number): Token[][] => {
+  const rows: Token[][] = [[]]
+  let w = 0
+  for (const t of toks)
+    for (const ch of t.text) {
+      const cw = cells(ch)
+      if (w + cw > max && w > 0) {
+        rows.push([])
+        w = 0
+      }
+      const row = rows[rows.length - 1]!
+      const last = row.at(-1)
+      if (last?.role === t.role) row[row.length - 1] = { ...last, text: last.text + ch }
+      else row.push({ text: ch, role: t.role })
+      w += cw
+    }
+  return rows
+}
+
 // A token's colour in the skin, on the cards and the terminal alike.
 export const roleColor = (p: Palette, role: Token['role']): string =>
   ({ plain: p.text, comment: p.muted, string: p.green, number: p.yellow, keyword: p.purple })[role]
@@ -185,11 +300,11 @@ export const PAD = 16
 // Text for SVG: controls out, markup characters escaped.
 export const escape = (t: string): string => clean(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
+// How many cells of monospace fit in `width` px.
+const cellsIn = (width: number): number => Math.max(1, Math.floor(width / CHAR))
+
 // Cut to `width` px of monospace, marked where it lost text.
-export const fit = (t: string, width: number): string => {
-  const max = Math.max(1, Math.floor(width / CHAR))
-  return [...t].length <= max ? t : `${[...t].slice(0, max - 1).join('')}…`
-}
+export const fit = (t: string, width: number): string => clip(t, cellsIn(width))
 
 // The room a card takes, from the cells the surface reports, in a range it reads well at.
 export const cardWidth = (columns: number | undefined): number => Math.round(Math.min(1100, Math.max(480, (columns ?? 100) * 6.4)))
@@ -209,15 +324,17 @@ const badge = (right: number, label: string, color: string) => {
   )
 }
 
+// The px the header leaves its title, beside the badge.
+const titleRoom = (width: number, mark: string | null): number => width - PAD * 2 - (mark ? mark.length * CHAR + 32 : 0)
+
 // The card: a header (a title, a badge), a hairline, then its body, `bodyHeight` tall,
 // drawn from y = 0 under the header. No entry animation: the desktop app keeps a
 // message's first tree and re-mounts it on every layout change.
 export const panel = (p: Palette, width: number, title: string, mark: [string, string] | null, body: string, bodyHeight: number, alt: string): Card => {
   const height = HEAD + bodyHeight
-  const markW = mark ? mark[0].length * CHAR + 32 : 0
   const source =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" font-family="${MONO}" font-size="${SIZE}">` +
-    text(PAD, HEAD / 2 + 4, fit(title, width - PAD * 2 - markW), p.muted) +
+    text(PAD, HEAD / 2 + 4, fit(title, titleRoom(width, mark?.[0] ?? null)), p.muted) +
     (mark ? badge(width - PAD, mark[0], mark[1]) : '') +
     `<line x1="0" y1="${HEAD - 0.5}" x2="${width}" y2="${HEAD - 0.5}" stroke="${p.muted}" stroke-opacity=".3"/>` +
     `<g transform="translate(0 ${HEAD})">${body}</g>` +
@@ -232,8 +349,8 @@ const frame = (p: Palette, width: number, title: string, mark: [string, string] 
 
 const top = (i: number) => HEAD + 8 + i * LINE
 const baseline = (i: number) => top(i) + 14
-const band = (i: number, width: number, color: string, opacity: number) =>
-  `<rect x="1" y="${top(i)}" width="${width - 2}" height="${LINE}" fill="${color}" fill-opacity="${opacity}"/>`
+const band = (i: number, width: number, color: string, opacity: number, rows = 1) =>
+  `<rect x="1" y="${top(i)}" width="${width - 2}" height="${LINE * rows}" fill="${color}" fill-opacity="${opacity}"/>`
 const lineNo = (i: number, no: number, digits: number, p: Palette) => text(PAD, baseline(i), String(no).padStart(digits), p.muted, ' fill-opacity=".7"')
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
@@ -241,38 +358,52 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 // the fold's row, as tall as the app draws an image (4096 px).
 const MAX_ROWS = 200
 
-// One text per line, a span per coloured token; plain tokens take the line's colour.
+// One text per row, a span per coloured token; plain tokens take the line's colour. A long
+// line wraps onto rows of its own, its number on the first.
 export const codeSvg = (lang: string, code: string, p: Palette, width: number): Card => {
   const lines = code.replace(/\t/g, '    ').split('\n')
-  const shown = lines.slice(0, MAX_ROWS)
-  const digits = String(shown.length).length
+  const digits = String(Math.min(lines.length, MAX_ROWS)).length
   const gutter = digits * CHAR + 14
+  const wrapped = lines.map(l => wrapTokens(tokens(l, lang), cellsIn(width - PAD * 2 - gutter)))
+  const n = fitting(wrapped.map(w => w.length), MAX_ROWS)
+  const shown = wrapped
+    .slice(0, n)
+    .flatMap((rows, i) => rows.map((toks, j) => ({ no: j === 0 ? i + 1 : 0, toks })))
+    .slice(0, MAX_ROWS)
   const span = (t: Token) =>
     t.role === 'plain' ? escape(t.text) : `<tspan style="fill:${roleColor(p, t.role)}${t.role === 'comment' ? ';font-style:italic' : ''}">${escape(t.text)}</tspan>`
   const rows = shown.map(
-    (l, i) =>
-      lineNo(i, i + 1, digits, p) +
-      `<text x="${PAD + gutter}" y="${baseline(i)}" style="fill:${p.text}" xml:space="preserve">${tokens(fit(l, width - PAD * 2 - gutter), lang).map(span).join('')}</text>`,
+    ({ no, toks }, i) =>
+      (no > 0 ? lineNo(i, no, digits, p) : '') +
+      `<text x="${PAD + gutter}" y="${baseline(i)}" style="fill:${p.text}" xml:space="preserve">${toks.map(span).join('')}</text>`,
   )
-  const fold = lines.length > shown.length ? [`⋯ ${plural(lines.length - shown.length, 'more line')}`] : []
+  const fold = lines.length > n ? [`⋯ ${plural(lines.length - n, 'more line')}`] : []
   const folded = [...rows, ...fold.map(f => text(PAD, baseline(rows.length), f, p.muted))]
-  return frame(p, width, lang || 'code', [plural(lines.length, 'line'), p.muted], folded, [...shown, ...fold].join('\n'))
+  return frame(p, width, lang || 'code', [plural(lines.length, 'line'), p.muted], folded, [...lines.slice(0, n), ...fold].join('\n'))
 }
 
+// The header in the accent, then the rows, every other one banded; a cell too long for its
+// column wraps, and its row grows to hold it.
 export const tableSvg = (t: Table, p: Palette, width: number): Card => {
   const gap = 18
-  const shown = t.rows.slice(0, MAX_ROWS - 1) // the header takes a row
-  const widths = columnWidths({ header: t.header, rows: shown }, (width - PAD * 2) / CHAR, gap / CHAR).map(w => w * CHAR)
-  const xs = widths.map((_, c) => PAD + widths.slice(0, c).reduce((a, b) => a + b + gap, 0))
-  const cells = (r: string[], i: number, color: string, extra = '') =>
-    r.map((cell, c) => text(xs[c] ?? PAD, baseline(i), fit(cell, widths[c] ?? 0), color, extra)).join('')
-  const fold = t.rows.length > shown.length ? [`⋯ ${plural(t.rows.length - shown.length, 'more row')}`] : []
-  const rows = [
-    cells(t.header, 0, p.accent, ' font-weight="600"'),
-    ...shown.map((r, i) => (i % 2 === 0 ? band(i + 1, width, p.text, 0.05) : '') + cells(r, i + 1, p.text)),
-    ...fold.map(f => text(PAD, baseline(shown.length + 1), f, p.muted)),
-  ]
-  const alt = [...[t.header, ...shown].map(r => r.join(' | ')), ...fold].join('\n')
+  const widths = columnWidths(t, (width - PAD * 2) / CHAR, gap / CHAR)
+  const xs = widths.map((_, c) => PAD + widths.slice(0, c).reduce((a, w) => a + w * CHAR + gap, 0))
+  const head = rowLines(t.header, widths)
+  const body = t.rows.map(r => rowLines(r, widths))
+  const n = fitting(body.map(r => r.length), MAX_ROWS - head.length)
+  const out: string[] = []
+  const put = (lines: string[][], color: string, extra = '', isBanded = false) =>
+    lines.forEach((line, k) =>
+      out.push(
+        (isBanded && k === 0 ? band(out.length, width, p.text, 0.05, lines.length) : '') +
+          line.map((v, c) => (v ? text(xs[c] ?? PAD, baseline(out.length), v, color, extra) : '')).join(''),
+      ),
+    )
+  put(head, p.accent, ' font-weight="600"')
+  body.slice(0, n).forEach((r, i) => put(r, p.text, '', i % 2 === 0))
+  const fold = t.rows.length > n ? [`⋯ ${plural(t.rows.length - n, 'more row')}`] : []
+  const rows = [...out, ...fold.map(f => text(PAD, baseline(out.length), f, p.muted))]
+  const alt = [...[t.header, ...t.rows.slice(0, n)].map(r => r.join(' | ')), ...fold].join('\n')
   return frame(p, width, 'table', [plural(t.rows.length, 'row'), p.muted], rows, alt)
 }
 
@@ -294,27 +425,37 @@ export const diffSvg = (d: Diff, shownPath: string, p: Palette, width: number, m
   const highest = Math.max(0, ...shown.map(s => s.no))
   const digits = String(highest).length
   const gutter = highest > 0 ? digits * CHAR + 14 : 0
-  const rows = shown.map(({ no, l }, i) => {
-    const isAdd = l.startsWith('+')
-    const isDel = l.startsWith('-')
-    const color = isAdd ? p.green : isDel ? p.red : l.startsWith('⋯') ? p.muted : p.text
-    const tint = isAdd || isDel ? band(i, width, color, 0.1) : ''
-    const num = no > 0 ? lineNo(i, no, digits, p) : ''
-    return tint + num + text(PAD + gutter, baseline(i), fit(l, width - PAD * 2 - gutter), color)
-  })
+  // A long line wraps onto rows of its own, tinted like it, its number on the first.
+  const rows = shown
+    .flatMap(({ no, l }) => pieces(l, cellsIn(width - PAD * 2 - gutter)).map((part, k) => ({ no: k === 0 ? no : 0, l, part })))
+    .map(({ no, l, part }, i) => {
+      const isAdd = l.startsWith('+')
+      const isDel = l.startsWith('-')
+      const color = isAdd ? p.green : isDel ? p.red : l.startsWith('⋯') ? p.muted : p.text
+      const tint = isAdd || isDel ? band(i, width, color, 0.1) : ''
+      const num = no > 0 ? lineNo(i, no, digits, p) : ''
+      return tint + num + text(PAD + gutter, baseline(i), part, color)
+    })
   const mark: [string, string] = d.isNew ? [`new · ${d.added}`, p.green] : [`+${d.added} −${d.removed}`, d.removed > d.added ? p.red : p.green]
   return frame(p, width, shownPath, mark, rows, d.hunks.flatMap(h => h.lines).join('\n'))
 }
 
 const STATUS = (p: Palette, s: Shell['status']) => (s === 'ok' ? p.green : s === 'failed' ? p.red : p.yellow)
 
+// The command in the header, or, when too long for it, wrapped over the output's first rows;
+// a long output line wraps too.
 export const terminalSvg = (s: Shell, p: Palette, width: number): Card => {
   const lines = outputLines(s)
-  const rows = (lines.length === 0 ? [{ text: 'no output', isErr: false }] : lines).map((l, i) =>
+  const cols = cellsIn(width - PAD * 2)
+  const command = s.command ? `$ ${s.command}` : ''
+  const isTitled = !command.includes('\n') && cells(command) <= cellsIn(titleRoom(width, s.status))
+  const commandRows = isTitled ? [] : command.split('\n').flatMap(l => pieces(l, cols).map(t => ({ t, color: p.muted })))
+  const outRows = (lines.length === 0 ? [{ text: 'no output', isErr: false }] : lines).flatMap(l =>
     'fold' in l
-      ? text(PAD, baseline(i), `⋯ ${l.fold} more lines`, p.muted)
-      : text(PAD, baseline(i), fit(l.text.replace(/\t/g, '  '), width - PAD * 2), lines.length === 0 ? p.muted : l.isErr ? p.red : p.text),
+      ? [{ t: `⋯ ${l.fold} more lines`, color: p.muted }]
+      : pieces(l.text.replace(/\t/g, '  '), cols).map(t => ({ t, color: lines.length === 0 ? p.muted : l.isErr ? p.red : p.text })),
   )
+  const rows = [...commandRows, ...outRows].map((r, i) => text(PAD, baseline(i), r.t, r.color))
   const alt = [`$ ${s.command}`, ...lines.map(l => ('fold' in l ? `… ${l.fold} more lines` : l.text))].join('\n')
-  return frame(p, width, s.command ? `$ ${s.command}` : 'shell', [s.status, STATUS(p, s.status)], rows, alt)
+  return frame(p, width, isTitled && command ? command : 'shell', [s.status, STATUS(p, s.status)], rows, alt)
 }

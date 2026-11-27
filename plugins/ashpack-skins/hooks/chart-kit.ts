@@ -3,6 +3,8 @@ import type { Sequence, Shape, Step } from './mermaid'
 import { DAY } from './mermaid-more'
 import type { Palette } from './skins'
 
+export { cells, clip, widest, wrapWords } from './cards'
+
 // What every chart draws with, on either surface: the skin's hues, short numbers, text
 // widths in cells, wrapped words, small text, and a drawing fitted into a card.
 
@@ -31,76 +33,6 @@ export const shortNumber = (v: number): string => {
   if (abs >= 1e6) return trim(v / 1e6, 'M')
   if (abs >= 1e4) return trim(v / 1e3, 'k')
   return String(Number(v.toFixed(2)))
-}
-
-// ── text width, in cells ──
-
-// CJK, Hangul, fullwidth forms and emoji take two cells; combining marks, joiners and
-// variation selectors none.
-const WIDE = /[\u1100-\u115f\u2e80-\u303e\u3041-\u33ff\u3400-\u4dbf\u4e00-\u9fff\ua000-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6\u{20000}-\u{3fffd}]|\p{Emoji_Presentation}/u
-const ZERO = /\p{M}|\p{Emoji_Modifier}|[\u200b-\u200f\u2060\ufe00-\ufe0f]/u
-const ASCII = /^[\x20-\x7e]*$/
-
-// How many cells `t` takes in a terminal (and in monospace on the card): a glyph a ZWJ
-// joins on shares its neighbour's.
-export const cells = (t: string): number => {
-  if (ASCII.test(t)) return t.length
-  let n = 0
-  let isJoined = false
-  for (const ch of t) {
-    n += isJoined || ZERO.test(ch) ? 0 : WIDE.test(ch) ? 2 : 1
-    isJoined = ch === '\u200d'
-  }
-  return n
-}
-
-// The widest of some lines, in cells.
-export const widest = (lines: readonly string[]): number => lines.reduce((a, l) => Math.max(a, cells(l)), 0)
-
-// `t` in at most `n` cells, marked `…` where it lost text; never half a glyph.
-export const clip = (t: string, n: number): string => {
-  if (cells(t) <= n) return t
-  if (n <= 0) return ''
-  let out = ''
-  let w = 0
-  for (const ch of t) {
-    const cw = cells(ch)
-    if (w + cw > n - 1) break
-    out += ch
-    w += cw
-  }
-  return `${out}…`
-}
-
-// A word wider than `max` cells in pieces that fit: a long name, or a run of CJK text.
-const pieces = (word: string, max: number): string[] => {
-  if (cells(word) <= max) return [word]
-  const out: string[] = []
-  let cur = ''
-  let w = 0
-  for (const ch of word) {
-    const cw = cells(ch)
-    if (w + cw > max && cur) {
-      out.push(cur)
-      cur = ''
-      w = 0
-    }
-    cur += ch
-    w += cw
-  }
-  return [...out, cur]
-}
-
-// Words to lines of at most `max` cells; past `lines` lines, the last ends in `…`.
-export const wrapWords = (t: string, max: number, lines = Infinity): string[] => {
-  const all = t
-    .split(' ')
-    .flatMap(word => pieces(word, max))
-    .reduce<string[]>((acc, word) => {
-      const last = acc.at(-1)
-      return last !== undefined && cells(`${last} ${word}`) <= max ? [...acc.slice(0, -1), `${last} ${word}`] : [...acc, word]
-    }, [])
-  return all.length <= lines ? all : [...all.slice(0, lines - 1), clip(`${all[lines - 1] ?? ''}…`, max).replace(/\s+…$/, '…')]
 }
 
 // ── the card ──

@@ -6,7 +6,7 @@ import type { Block, Inline } from './markdown'
 import { parseBlocks } from './markdown'
 import { ALERT_TITLE, alertColor, fenceOf, isUrl, SHELLS, taskRun } from './reply'
 import type { Card, Table } from './cards'
-import { cardWidth, codeSvg, columnWidths, diffFence, diffOf, diffSvg, newSide, roleColor, shellOf, shellText, tableOf, tableSvg, terminalSvg, tokens } from './cards'
+import { cardWidth, cells, codeSvg, columnWidths, diffFence, diffOf, diffSvg, newSide, roleColor, rowLines, shellOf, shellText, tableOf, tableSvg, terminalSvg, tokens } from './cards'
 import { chartRows, chartTitle } from './chart-cells'
 import { chartCard } from './charts'
 import type { Chart } from './mermaid'
@@ -385,21 +385,30 @@ function chartTree($: EngineInterface, e: RenderInput<'AssistantMessage'>, p: Pa
 }
 
 // A table on the terminal: an outline, the column names in the accent, the cells lined up.
+// A cell too long for its column wraps; then a rule parts the rows, so each reads as one.
 function tableGrid($: EngineInterface, e: RenderInput<'AssistantMessage'>, p: Palette, t: Table) {
   const { Box, Text } = $.ui.resolve(e)
-  const widths = columnWidths(t, roomOf(e), 2).map(w => Math.floor(w))
-  const cell = (v: string, w: number) => ([...v].length > w ? `${[...v].slice(0, w - 1).join('')}…` : v.padEnd(w))
-  const line = (r: string[]) => r.map((v, c) => cell(v, widths[c] ?? 3)).join('  ')
+  const widths = columnWidths(t, roomOf(e), 2)
+  const line = (cs: string[]) => cs.map((v, c) => v + ' '.repeat(Math.max(0, (widths[c] ?? 3) - cells(v)))).join('  ')
+  const head = rowLines(t.header, widths)
+  const body = t.rows.map(r => rowLines(r, widths))
+  const isWrapped = [head, ...body].some(r => r.length > 1)
+  const rule = '─'.repeat(widths.reduce((a, w) => a + w, 0) + 2 * (widths.length - 1))
   return (
     <Box flexDirection="column" borderStyle="round" borderColor={p.muted} paddingX={1} alignSelf="flex-start">
-      <Text color={p.accent} bold>
-        {line(t.header)}
-      </Text>
-      {t.rows.map((r, i) => (
-        <Text key={`row-${i}`} color={p.text}>
-          {line(r)}
+      {head.map((l, k) => (
+        <Text key={`head-${k}`} color={p.accent} bold>
+          {line(l)}
         </Text>
       ))}
+      {body.flatMap((r, i) => [
+        ...(isWrapped ? [<Text key={`rule-${i}`} color={p.muted}>{rule}</Text>] : []),
+        ...r.map((l, k) => (
+          <Text key={`row-${i}-${k}`} color={p.text}>
+            {line(l)}
+          </Text>
+        )),
+      ])}
     </Box>
   )
 }

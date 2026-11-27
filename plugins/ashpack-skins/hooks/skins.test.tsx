@@ -6,7 +6,7 @@ import { chartRows } from './chart-cells'
 import { niceStep, chartSvg } from './charts'
 import { shortNumber, wrapWords } from './chart-kit'
 import { layoutFlow } from './flow-layout'
-import { clean, codeSvg, diffFence, diffSvg, newSide, shellOf, shellText, tableOf, terminalSvg } from './cards'
+import { clean, codeSvg, columnWidths, diffFence, diffSvg, newSide, shellOf, shellText, tableOf, terminalSvg } from './cards'
 import { parseBlocks, parseInline } from './markdown'
 import { fenceOf, taskRun } from './reply'
 import { parseChart, parseFlow, parsePie, parseSequence, parseXY } from './mermaid'
@@ -659,6 +659,36 @@ test('cards stay under the app\'s Svg limit: long code folds, a card too big is 
     } else expect(own[0]?.props.text).toBe(text)
     await reply.unmount()
   }
+})
+
+test('long text wraps instead of ending in …: table cells, code, diff and shell lines, a long command', async ($, on) => {
+  const { mount } = await replySetup($, on)
+  const p = SKINS[0]!.dark
+  const long = 'the quick brown fox jumps over the lazy dog and keeps running far past the end of any column it is given'
+  const table = `| id | note |\n|---|---|\n| 1 | ${long} |\n| 2 | short |`
+  // A short column keeps its width; the long one takes what is left and wraps.
+  expect(columnWidths(tableOf(table), 60, 2)).toEqual([3, 55])
+  const grid = JSON.stringify(await (await mount('terminal', table, 60)).drawn())
+  expect(grid).toContain('given')
+  expect(grid).not.toContain('…')
+  expect(grid).toContain('─') // a rule parts the wrapped rows
+  const [svg] = await (await mount('desktop', table)).findAll({ type: 'Svg' })
+  expect(String(svg?.props.source)).toContain('given')
+  expect(String(svg?.props.source)).not.toContain('…')
+  // Code, diff and shell lines wrap onto rows of their own; a command too long for the header
+  // heads the output instead.
+  const far = `${'x'.repeat(200)}END`
+  const cards = [
+    codeSvg('ts', `const s = "${far}"`, p, 720),
+    diffSvg(diffFence(`@@ -1 +1 @@\n-a\n+${far}`)!, 'diff', p, 720),
+    terminalSvg(shellOf({ stdout: far, stderr: '', interrupted: false }, `npm run ${'w'.repeat(150)} --flagEND`, false)!, p, 720),
+  ]
+  for (const c of cards) {
+    expect(c.source).toContain('END')
+    expect(c.source).not.toContain('…')
+  }
+  expect(cards[2]!.source).toContain('--flagEND')
+  expect(terminalSvg(shellOf({ stdout: 'ok', stderr: '', interrupted: false }, 'npm test', false)!, p, 720).source).toContain('>$ npm test<')
 })
 
 test('control characters never reach a card: escapes, links, progress output', () => {
