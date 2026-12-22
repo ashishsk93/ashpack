@@ -21,7 +21,7 @@ One row:
 
 Bars are green below 60%, amber below 85%, red from 85%. The chips refresh on a timer, on each prompt and turn, and when the model changes; a burst of these (a turn's end raises several) runs one refresh at a time, plus one more for what changed meanwhile, and git runs only while a chip that shows the repo is on.
 
-When the context or a usage limit passes 85%, one message says so (with `/compact` for the context, the reset time for a limit). It comes once per limit, and again only after the limit has dropped back under.
+When the context or a usage limit passes 85%, one message says so (with `/compact` for the context, the reset time for a limit). It comes once per limit in a session (again after a reload, or once the limit has dropped back under), with the chips on or off.
 
 ### Repo chips (off until you turn them on)
 

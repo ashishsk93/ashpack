@@ -748,11 +748,18 @@ test('quotes and tasks copy as markdown; the desktop menu copies a whole reply',
   const onReply = await menu({ component: 'AssistantMessage', requestId: 'm1' })
   await onReply.press({ key: 'copy-markdown' })
   expect(copied.at(-1)).toBe(text)
+  await onReply.unmount()
+  await reply.unmount()
+  // A second block under the same id joins the first; one drawn again, or grown, does not.
+  for (const block of ['And', 'And more.', text]) {
+    await (await $.ui.mount({ plugin: 'ashpack-skins', surface: 'desktop', component: 'AssistantMessage', requestId: 'm1', props: { text: block, isFirstOfReply: false } } as never)).unmount()
+  }
+  await (await menu({ component: 'AssistantMessage', requestId: 'm1' })).press({ key: 'copy-markdown' })
+  expect(copied.at(-1)).toBe(`${text}\n\nAnd more.`)
   // Off a reply, or on one it never drew: no row.
   for (const row of [undefined, { component: 'AssistantMessage', requestId: 'gone' }, { component: 'ToolUse', requestId: 'm1' }]) {
     expect(await (await menu(row)).find({ type: 'Button' })).toBeUndefined()
   }
-  await reply.unmount()
 })
 
 test('control characters never reach a card: escapes, links, progress output', () => {

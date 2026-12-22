@@ -235,14 +235,14 @@ const resetIn = (r: RateWindow, now: number): Span[] => {
   return Number.isNaN(at) ? [] : [{ text: ` ↻${shortDuration(at - now)}`, dim: true }]
 }
 
-// The message for the limits that have just passed HOT: the context, and each usage window with
+// A message for each limit that has just passed HOT: the context, and each usage window with
 // its reset. `warned` names those told already; one that falls back under is told again.
-export const limitAlert = (context: number | undefined, windows: readonly RateWindow[], warned: readonly string[], now: number): { text: string; warned: string[] } => {
+export const limitAlert = (context: number | undefined, windows: readonly RateWindow[], warned: readonly string[], now: number): { texts: string[]; warned: string[] } => {
   const hot = [
     { id: 'context', percent: context ?? 0, text: `Context ${Math.round(context ?? 0)}% full · /compact frees some` },
     ...windows.map(r => ({ id: r.kind, percent: r.percentUsed, text: `${windowLabel(r.kind)} limit ${Math.round(r.percentUsed)}% used${resetIn(r, now).map(sp => ('text' in sp ? sp.text : '')).join('')}` })),
   ].filter(l => l.percent >= HOT)
-  return { text: hot.filter(l => !warned.includes(l.id)).map(l => l.text).join('\n'), warned: hot.map(l => l.id) }
+  return { texts: hot.filter(l => !warned.includes(l.id)).map(l => l.text), warned: hot.map(l => l.id) }
 }
 
 // The chips the Status page lists, in their order, with a sample of what each shows.

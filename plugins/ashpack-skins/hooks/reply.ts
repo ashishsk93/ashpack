@@ -46,6 +46,13 @@ export const taskRun = (blocks: readonly Block[], i: number): { done: number; to
   return first !== -1 && start + first === i ? { done: checks.filter(Boolean).length, total: checks.length } : null
 }
 
+// A message's blocks with one more drawn: the same block again, or grown as it streams, takes
+// its own place.
+export const withBlock = (blocks: readonly string[], text: string): string[] => {
+  const i = blocks.findIndex(b => text.startsWith(b) || b.startsWith(text))
+  return i === -1 ? [...blocks, text] : blocks.map((b, j) => (j === i ? text : b))
+}
+
 // What Claude is told while charts draw: context beside the first prompt, never shown.
 export const CHARTS_NOTE =
   'Charts: this session draws ```mermaid fenced blocks as pictures. It draws flowchart (or graph) TD and LR, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, mindmap, pie, xychart-beta with bar and line series, timeline, gantt with YYYY-MM-DD dates, and quadrantChart. ' +

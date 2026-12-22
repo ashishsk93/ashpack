@@ -3,7 +3,7 @@ import type { EngineInterface, Register, RenderInput } from 'claude-code'
 
 import type { SharedPalette } from '../types'
 import { parseBlocks } from './markdown'
-import { CHARTS_NOTE } from './reply'
+import { CHARTS_NOTE, withBlock } from './reply'
 import { cardWidth, diffOf, diffSvg, shellOf, shellText, terminalSvg } from './cards'
 import type { Palette, Skin } from './skins'
 import { cardLayout, duration, isLightTheme, kindOf, OFF, paletteOf, pick, pixelRows, pixelSvg, pixelWidth, SKINS, skinById, stateColor, targetOf, themeFor, toolLabel } from './skins'
@@ -49,13 +49,14 @@ const chartsOn = atom({ plugin: 'ashpack-skins', key: 'charts' } as const, true)
 
 // Whether this conversation's Claude has had the note; a reload sends it again.
 let chartsNoted = false
-// The markdown of the replies the desktop has drawn, for its right-click menu; the latest
-// MAX_REPLIES. A reload forgets those not drawn again.
-const replies = new Map<string, string>()
+// The markdown of the replies the desktop has drawn, by row id, for its right-click menu: a
+// message may draw several blocks under one id. The latest MAX_REPLIES. A reload forgets those not drawn again.
+const replies = new Map<string, string[]>()
 const MAX_REPLIES = 500
 const keepReply = (id: string, text: string): void => {
-  replies.delete(id)
-  replies.set(id, text)
+  const blocks = withBlock(replies.get(id) ?? [], text)
+  replies.delete(id) // set again, so it counts as the latest
+  replies.set(id, blocks)
   const [oldest] = replies.keys()
   if (replies.size > MAX_REPLIES && oldest !== undefined) replies.delete(oldest)
 }
@@ -441,7 +442,7 @@ export const register: Register = on => {
 
   // A reply in the skin's colors, block by block. A summary row keeps Claude Code's.
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
-    if (e.surface === 'desktop') keepReply(e.requestId, e.props.text)
+    if (e.surface === 'desktop' && !e.props.isSummary) keepReply(e.requestId, e.props.text)
     const a = await active($)
     if (!a || e.props.isSummary || e.props.text.length > MAX_REPLY) return next(e)
     const { Box } = $.ui.resolve(e)
@@ -455,7 +456,7 @@ export const register: Register = on => {
   // The desktop's right-click menu on a reply: its markdown, whole, where a selection of the
   // drawing loses the marks and the indents.
   on('ui.render', { component: 'ContextMenu' }, ($, e, next) => {
-    const text = e.props.row?.component === 'AssistantMessage' ? replies.get(e.props.row.requestId) : undefined
+    const text = e.props.row?.component === 'AssistantMessage' ? replies.get(e.props.row.requestId)?.join('\n\n') : undefined
     if (text === undefined) return next(e)
     const { Button } = $.ui.resolve(e)
     return <Button key="copy-markdown" label="Copy as markdown" onPress={() => copyText($, e, text)} />

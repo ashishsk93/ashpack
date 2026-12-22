@@ -110,12 +110,12 @@ test('pure: a turn as a markdown summary; a limit past 85% told once', () => {
 
   const week = { kind: 'seven_day', percentUsed: 91, resetsAt: new Date(T0 + 7_200_000).toISOString() }
   const first = limitAlert(86, [week], [], T0)
-  expect(first.text).toBe('Context 86% full · /compact frees some\nweek limit 91% used ↻2h0m')
-  expect(limitAlert(88, [week], first.warned, T0).text).toBe('') // told already
+  expect(first.texts).toEqual(['Context 86% full · /compact frees some', 'week limit 91% used ↻2h0m'])
+  expect(limitAlert(88, [week], first.warned, T0).texts).toEqual([]) // told already
   const compacted = limitAlert(20, [week], first.warned, T0)
-  expect(compacted).toEqual({ text: '', warned: ['seven_day'] })
-  expect(limitAlert(85, [week], compacted.warned, T0).text).toBe('Context 85% full · /compact frees some') // full again
-  expect(limitAlert(undefined, [], [], T0)).toEqual({ text: '', warned: [] })
+  expect(compacted).toEqual({ texts: [], warned: ['seven_day'] })
+  expect(limitAlert(85, [week], compacted.warned, T0).texts).toEqual(['Context 85% full · /compact frees some']) // full again
+  expect(limitAlert(undefined, [], [], T0)).toEqual({ texts: [], warned: [] })
 })
 
 test('pure: a turn Claude Code started itself is titled by what started it, never its markup', () => {

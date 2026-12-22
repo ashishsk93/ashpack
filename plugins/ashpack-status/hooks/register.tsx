@@ -119,7 +119,7 @@ async function writeStatus($: EngineInterface, change: (held: StatusData | null)
   if (JSON.stringify(change(held)) !== JSON.stringify(held)) await update($, status, change)
 }
 
-// The limits already told about, each once until it falls back under; a reload tells again.
+// The limits already told about, each once until it falls back under; a new session or a reload tells again.
 let warned: readonly string[] = []
 
 async function loadStatus($: EngineInterface): Promise<void> {
@@ -132,7 +132,7 @@ async function loadStatus($: EngineInterface): Promise<void> {
   await writeStatus($, s => statusData({ model, effort, usage, git, cwd, repo: s?.repo ?? {} }))
   const alert = limitAlert(usage.context.percent, usage.rateLimits, warned, now)
   warned = alert.warned
-  if (alert.text) $.ui.toast(alert.text, { timeoutMs: ALERT_MS })
+  for (const text of alert.texts) $.ui.toast(text, { timeoutMs: ALERT_MS })
   if (!readsGit) return
   if (!git) return writeStatus($, s => s && { ...s, repo: {} })
   // The repo chips' data after, so they never hold up the others; the PR's last, when `gh`
