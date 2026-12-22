@@ -97,8 +97,10 @@ export const windowLabel = (kind: string): string =>
 
 export const effortLabel = (level: string): string => `${EFFORT[level] ?? '○'} ${level}`
 
+const HOT = 85 // percent: a bar turns red, and a message says so once
+
 export const levelColor = (percent: number, c: Colors = COLORS): string =>
-  percent >= 85 ? c.hot : percent >= 60 ? c.warn : c.ok
+  percent >= HOT ? c.hot : percent >= 60 ? c.warn : c.ok
 
 // A segment bar: lit blocks, then empty ones. 42% over 8 cells -> ["▰▰▰", "▱▱▱▱▱"].
 export const bar = (percent: number, width: number): [string, string] => {
@@ -231,6 +233,16 @@ export const barPx = (width: number): number => width * (SEG_W + SEG_GAP) - SEG_
 const resetIn = (r: RateWindow, now: number): Span[] => {
   const at = r.resetsAt ? Date.parse(r.resetsAt) : NaN
   return Number.isNaN(at) ? [] : [{ text: ` ↻${shortDuration(at - now)}`, dim: true }]
+}
+
+// The message for the limits that have just passed HOT: the context, and each usage window with
+// its reset. `warned` names those told already; one that falls back under is told again.
+export const limitAlert = (context: number | undefined, windows: readonly RateWindow[], warned: readonly string[], now: number): { text: string; warned: string[] } => {
+  const hot = [
+    { id: 'context', percent: context ?? 0, text: `Context ${Math.round(context ?? 0)}% full · /compact frees some` },
+    ...windows.map(r => ({ id: r.kind, percent: r.percentUsed, text: `${windowLabel(r.kind)} limit ${Math.round(r.percentUsed)}% used${resetIn(r, now).map(sp => ('text' in sp ? sp.text : '')).join('')}` })),
+  ].filter(l => l.percent >= HOT)
+  return { text: hot.filter(l => !warned.includes(l.id)).map(l => l.text).join('\n'), warned: hot.map(l => l.id) }
 }
 
 // The chips the Status page lists, in their order, with a sample of what each shows.

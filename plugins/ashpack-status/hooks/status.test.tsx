@@ -332,7 +332,7 @@ test('the status chips draw model, branch, context and usage above the prompt', 
     // The desktop app names the model and effort in its own footer: no model chip there.
     if (surface === 'terminal') expect(text).toContain('Opus 5.5 1M · ◕ high')
     else expect(text).not.toContain('Opus')
-    // Each chip keyed for the AshPack host's strip.
+    // Each chip under its own key.
     expect(JSON.stringify(await band.drawn())).toContain('"key":"ashpack-chip:context"')
     // The repo chips start off.
     expect(text).not.toContain('diff')
@@ -648,6 +648,9 @@ test('activity helpers: durations, tokens, turn labels, totals', () => {
 test('the Activity page keeps each turn: the one in view, its calls, the session, every turn', async ($, on) => {
   mock.store(on)
   let hostPage = 'activity'
+  const copied: string[] = []
+  on('ui.copy', ($, e) => (copied.push(e.text), { value: { isCopied: true } }) as never)
+  on('ui.toast', () => ({ value: undefined }))
   // Stands in for the AshPack host, whose drawer shows one page at a time.
   on('state.get', ($, e, next) => {
     const { plugin, key } = e as { plugin: string; key: string }
@@ -693,6 +696,9 @@ test('the Activity page keeps each turn: the one in view, its calls, the session
   // The session's time runs from its first turn, as the turns count, not from its first launch.
   expect(page).toContain('Session 2m 10s, Working 2m 10s, Turns 1')
   expect(page).toContain('"label":"▸ #1  fix the login bug · 2m 10s · 3"')
+  // The turn in view copies as markdown.
+  await panel.press({ key: 'activity-copy' })
+  expect(copied).toEqual(['**fix the login bug**\n\n- Done · 2m 10s · $0.21\n- 3 tool calls: Read 1, Edit 1, Command 1 (1 failed)\n- 1 file changed:\n  - `a.ts` +2 −1'])
   // A filter narrows the calls to one kind.
   await panel.press({ key: 'filter-command' })
   page = await drawn()

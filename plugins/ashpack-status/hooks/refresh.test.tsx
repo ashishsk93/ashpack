@@ -14,7 +14,7 @@ const flatten = (node: unknown): string => (typeof node === 'string' ? node : ((
 
 // The session the chips read, and each command's output by its first two words (null: it
 // fails), answered once `wait` lets it. Answers what ran, by those words.
-function world(on: On, prints: Record<string, string | null>, wait: (words: string) => Promise<void> = async () => undefined): string[] {
+function world(on: On, prints: Record<string, string | null>, wait: (words: string) => Promise<void> = async () => undefined, percent = () => 30): string[] {
   on('settings.read', () => ({ value: {} }))
   on('command.register', () => ({ value: undefined }) as never)
   on('ui.status', () => ({ value: undefined }))
@@ -25,7 +25,7 @@ function world(on: On, prints: Record<string, string | null>, wait: (words: stri
   on('turn.complete', () => ({ text: '' }) as never)
   on('session.model', () => ({ value: 'claude-opus-5-5' }))
   on('session.cwd', () => ({ value: '/repo' }))
-  on('session.usage', () => ({ value: { startedAt: T0, context: { window: 1, tokens: 1, percent: 30 }, rateLimits: [] } }) as never)
+  on('session.usage', () => ({ value: { startedAt: T0, context: { window: 1, tokens: 1, percent: percent() }, rateLimits: [] } }) as never)
   on('fs.list', () => ({ value: [] }) as never)
   const ran: string[] = []
   on('process.run', async ($, e) => {
@@ -98,6 +98,27 @@ test('a /clear keeps the stored chip picks: they load again, and the chips refet
   await mounted.unmount()
   expect(text).toContain('main')
   expect(text).not.toContain('Opus')
+})
+
+test('a limit past 85% is one message, however often the chips refresh', async ($, on) => {
+  mock.store(on)
+  const clock = mock.clock(on, { now: T0 })
+  const toasts: string[] = []
+  on('ui.toast', ($, e) => (toasts.push(e.text), { value: undefined }))
+  let percent = 90
+  world(on, { 'git status': '# branch.head main\n' }, undefined, () => percent)
+  await $.session.start(SESSION)
+  await clock.advance(0)
+  const refresh = async (p: number) => {
+    percent = p
+    await $.session.measure({} as never)
+    await clock.advance(0)
+  }
+  await refresh(92)
+  expect(toasts).toEqual(['Context 90% full · /compact frees some'])
+  await refresh(20)
+  await refresh(86)
+  expect(toasts).toHaveLength(2)
 })
 
 test('git runs only while a chip shows the repo', async ($, on) => {

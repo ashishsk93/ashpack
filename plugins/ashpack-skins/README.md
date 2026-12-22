@@ -19,7 +19,7 @@ In the transcript a skin recolors text only and paints no backgrounds; the cards
 | Shell code (` ```bash `) | The app's own block, so its Run button stays | Coloured in the skin's palette, with Copy |
 | ` ```diff ` in replies | The diff card, with Copy and **Copy new** (the code after the change) | Added lines green, removed red, the same two copies |
 | Alerts (`> [!NOTE]`, `TIP`, `IMPORTANT`, `WARNING`, `CAUTION`) | An outline in the alert's colour with its title | The same |
-| Task lists (`- [x]`, `- [ ]`) | `✓` done, `○` to do, and `2 of 5 done` over the list | The same |
+| Task lists (`- [x]`, `- [ ]`) | `- ✓` done, `- ○` to do, and `2 of 5 done` over the list | The same |
 | Charts in replies | ` ```mermaid ` as a chart card, with Copy: eleven kinds, see [Charts](#charts) | The same charts in cells |
 | Spinner | The app's own (a mod cannot restyle its live tool-group row, so a skinned spinner flipped back and forth) | The skin's word |
 | Your prompts | A rounded outline sized to what you typed | The same |
@@ -28,7 +28,7 @@ Cards are still: the desktop app keeps a message's first drawing and re-mounts i
 
 ### Copying a reply
 
-Line breaks stay where Claude wrote them and bullets draw as `-`, so selected text pastes as markdown, which Slack can format. On the terminal nested items carry their indent as spaces (a selection there holds no tabs; a code block's Copy keeps them). For a whole reply with its bold, links and tables, use Claude Code's `/copy`: it takes the reply's markdown.
+Line breaks stay where Claude wrote them and bullets draw as `-`, so selected text pastes as markdown, which Slack can format. On the terminal quotes keep their `>` and nested items carry their indent as spaces (a selection there holds no tabs; a code block's Copy keeps them). For a whole reply with its bold, links and tables, use Claude Code's `/copy`: it takes the reply's markdown. In the desktop app, right-click a reply and pick **Copy as markdown**.
 
 ### Limits
 

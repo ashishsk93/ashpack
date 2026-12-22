@@ -21,6 +21,8 @@ One row:
 
 Bars are green below 60%, amber below 85%, red from 85%. The chips refresh on a timer, on each prompt and turn, and when the model changes; a burst of these (a turn's end raises several) runs one refresh at a time, plus one more for what changed meanwhile, and git runs only while a chip that shows the repo is on.
 
+When the context or a usage limit passes 85%, one message says so (with `/compact` for the context, the reset time for a limit). It comes once per limit, and again only after the limit has dropped back under.
+
 ### Repo chips (off until you turn them on)
 
 Four more chips show what is going on in the repo. Turn each on in the Status page.
@@ -34,7 +36,7 @@ Four more chips show what is going on in the repo. Turn each on in the Status pa
 
 A chip that is off runs no command.
 
-Where they sit: under the prompt in a fullscreen terminal; above it elsewhere, in the AshPack strip (a row of their own without the host). The desktop app draws the bars as images, so the segments line up whatever its font does, and leaves out the model chip, since its own footer names the model. With a skin on, the chips and the working popup draw in the skin's palette: its green, amber and red for the bars and the repo, its accent for the model and the popup's outline.
+Where they sit: under the prompt in a fullscreen terminal; above it elsewhere, in a row of their own. The desktop app draws the bars as images, so the segments line up whatever its font does, and leaves out the model chip, since its own footer names the model. With a skin on, the chips and the working popup draw in the skin's palette: its green, amber and red for the bars and the repo, its accent for the model and the popup's outline.
 
 ## Compact mode
 
@@ -91,6 +93,7 @@ TIMELINE ▂▅▁▃█▄
 That is the terminal. The desktop app draws the same page as cards: the turn in view with a coloured edge, a pulsing dot and the wave; its calls with a pill per kind; tiles for the session's numbers; the timeline as bars.
 
 - **The turn in view**: running, what it does now with the prompt under it (the desktop adds the wave; the terminal ticks the time once a second); done, the prompt with its time, calls, time spent in tools, cost and tokens. A bar splits its calls by kind, in a hue per kind.
+- **Copy summary** (`y` on the terminal) copies the turn in view as markdown: the prompt, how it ended, time, cost, calls by kind, and the files its edits changed.
 - **Its calls**: the latest 12, each with how it went, its kind, the file, command, search or page it acted on (its first 200 characters), an edit's `+N −M`, and how long it took. **Show more** lists 12 more. The filters above narrow them to one kind; a filter, or another turn, starts the list at 12 again.
 - **This session**: session time (from its first turn), time working, turns, tool calls (and how many failed), lines added and removed across the files edited, spend, and the context's fill.
 - **Timeline**: a bar per turn, as tall as the turn was long, split by kind.
@@ -110,4 +113,4 @@ The **Status** page of the drawer has the two switches. Under **Status chips**, 
 /plugin install ashpack-status --marketplace ashishsk93/ashpack
 ```
 
-Works alone; with [ashpack](../ashpack) installed first, its chips join the strip and its switches the drawer.
+Works alone; with [ashpack](../ashpack) installed first, its pages are tabs of the drawer.

@@ -3,8 +3,8 @@ import type { On } from 'claude-code'
 import type { Plugin } from 'claude-code/testing'
 
 import type { Activity, Call, History, Turn } from '../types'
-import { activityView, callsSvg, chartSvg, heroSvg, MAX_CALLS, NO_HISTORY, sessionTiles, settleCall, shownOf, startCall, tilesSvg, withTurn } from './activity'
-import { COLORS, ellipsis, lineOf, moveChip, parseGit, printsStash, promptTitle, TARGET_CHARS } from './format'
+import { activityView, callsSvg, chartSvg, heroSvg, MAX_CALLS, NO_HISTORY, sessionTiles, settleCall, shownOf, startCall, tilesSvg, turnSummary, withTurn } from './activity'
+import { COLORS, ellipsis, limitAlert, lineOf, moveChip, parseGit, printsStash, promptTitle, TARGET_CHARS } from './format'
 
 // The Activity page's list and lifecycle, the popup's task list, the command, and the pure
 // helpers under them.
@@ -97,6 +97,25 @@ test('pure: the popup\'s line, the calls kept, the live turn counted once, chips
   expect(ellipsis('😀😀😀', 3)).toBe('😀😀😀')
   expect(ellipsis('😀😀😀😀', 3)).toBe('😀😀…')
   expect(ellipsis('a'.repeat(100_000), 10)).toHaveLength(10)
+})
+
+test('pure: a turn as a markdown summary; a limit past 85% told once', () => {
+  const edit = (target: string, state: Call['state'], added: number, removed: number): Call => ({ id: `${target}${added}`, kind: 'edit', target, state, added, removed })
+  const turn: Turn = { n: 3, prompt: 'fix the login bug', startedAt: T0, ms: 130_000, outcome: 'answer', costUsd: 0.21, calls: [edit('a.ts', 'ok', 2, 1), edit('a.ts', 'ok', 3, 0), edit('b.ts', 'failed', 9, 9), call('c1', 'ok')] }
+  const summary = (t: Turn) => turnSummary(shownOf(null, [t], null)!, T0)
+  expect(summary(turn)).toBe(['**fix the login bug**', '', '- Done · 2m 10s · $0.21', '- 4 tool calls: Edit 3, Command 1 (1 failed)', '- 1 file changed:', '  - `a.ts` +5 −1'].join('\n'))
+  expect(summary({ ...turn, calls: [], outcome: 'aborted' })).toBe('**fix the login bug**\n\n- Interrupted · 2m 10s · $0.21')
+  expect(summary({ ...turn, calls: Array.from({ length: 12 }, (_, i) => edit(`f${i}.ts`, 'ok', 1, 0)) })).toContain('\n  - and 2 more')
+  expect(turnSummary(shownOf(live(4), [], null)!, T0 + 5000)).toBe('**go**\n\n- Working · 5s')
+
+  const week = { kind: 'seven_day', percentUsed: 91, resetsAt: new Date(T0 + 7_200_000).toISOString() }
+  const first = limitAlert(86, [week], [], T0)
+  expect(first.text).toBe('Context 86% full · /compact frees some\nweek limit 91% used ↻2h0m')
+  expect(limitAlert(88, [week], first.warned, T0).text).toBe('') // told already
+  const compacted = limitAlert(20, [week], first.warned, T0)
+  expect(compacted).toEqual({ text: '', warned: ['seven_day'] })
+  expect(limitAlert(85, [week], compacted.warned, T0).text).toBe('Context 85% full · /compact frees some') // full again
+  expect(limitAlert(undefined, [], [], T0)).toEqual({ text: '', warned: [] })
 })
 
 test('pure: a turn Claude Code started itself is titled by what started it, never its markup', () => {

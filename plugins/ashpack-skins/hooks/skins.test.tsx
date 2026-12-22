@@ -721,6 +721,40 @@ test('a reply copies as it was written: line breaks, indents, and markdown bulle
   await grid.unmount()
 })
 
+test('inline marks: struck, both, escapes, bracketed addresses, images and bare addresses', () => {
+  const link = (text: string, href: string) => ({ text, kind: 'link', href })
+  const plain = (text: string) => ({ text, kind: 'plain' })
+  expect(parseInline('~~old~~ new')).toEqual([{ ...plain('old'), struck: true }, plain(' new')])
+  expect(parseInline('***both***')).toEqual([{ ...plain('both'), bold: true, italic: true }])
+  expect(parseInline('a \\*b\\* c').map(s => s.text).join('')).toBe('a *b* c')
+  expect(parseInline('a \\*b\\* c').some(s => s.italic)).toBe(false)
+  expect(parseInline('`a\\*b`')).toEqual([{ text: 'a\\*b', kind: 'code' }]) // code keeps its backslash
+  expect(parseInline('C:\\Users\\me')).toEqual([plain('C:\\Users\\me')])
+  expect(parseInline('[wiki](https://en.wikipedia.org/wiki/A_(b))')).toEqual([link('wiki', 'https://en.wikipedia.org/wiki/A_(b)')])
+  expect(parseInline('([a](https://a.dev "A title"))')).toEqual([plain('('), link('a', 'https://a.dev'), plain(')')])
+  expect(parseInline('![shot](https://x.dev/a.png) ![](b.png)')).toEqual([link('shot', 'https://x.dev/a.png'), plain(' '), link('image', 'b.png')])
+  expect(parseInline('<https://x.dev/a_b_c>')).toEqual([link('https://x.dev/a_b_c', 'https://x.dev/a_b_c')])
+  expect(tableOf('| a |\n|---|\n| ~~x~~ \\| y |').rows).toEqual([['x | y']])
+})
+
+test('quotes and tasks copy as markdown; the desktop menu copies a whole reply', async ($, on) => {
+  const { copied, mount } = await replySetup($, on)
+  const text = '> one\n> - two\n\n- [x] done\n- [ ] ~~todo~~'
+  const term = JSON.stringify(await (await mount('terminal', text)).drawn())
+  for (const part of ['"> "', '- ✓ ', '- ○ ', '"strikethrough":true']) expect(term).toContain(part)
+
+  const reply = await $.ui.mount({ plugin: 'ashpack-skins', surface: 'desktop', component: 'AssistantMessage', requestId: 'm1', props: { text, isFirstOfReply: true } } as never)
+  const menu = (row?: { component: string; requestId: string }) => $.ui.mount({ plugin: 'ashpack-skins', surface: 'desktop', component: 'ContextMenu', props: row ? { row } : {} } as never)
+  const onReply = await menu({ component: 'AssistantMessage', requestId: 'm1' })
+  await onReply.press({ key: 'copy-markdown' })
+  expect(copied.at(-1)).toBe(text)
+  // Off a reply, or on one it never drew: no row.
+  for (const row of [undefined, { component: 'AssistantMessage', requestId: 'gone' }, { component: 'ToolUse', requestId: 'm1' }]) {
+    expect(await (await menu(row)).find({ type: 'Button' })).toBeUndefined()
+  }
+  await reply.unmount()
+})
+
 test('control characters never reach a card: escapes, links, progress output', () => {
   const p = SKINS[0]!.dark
   expect(clean('\u001b(B\u001b[m\u0007ok\u001b[1;31m!\u001b[0m\u009b￾\t\n')).toBe('ok!\t\n') // tabs and newlines stay
@@ -754,10 +788,10 @@ test('markdown: marks nest, fences take info and longer runs, items and quotes g
   expect(listed[1]).toEqual({ kind: 'code', lang: 'sh', code: 'npm test\n  --watch', isClosed: true })
   expect(listed[2]).toMatchObject({ kind: 'item', spans: [{ text: 'one\ngoes on', kind: 'plain' }] })
   // `>` lines are one quote, a bare `>` between its paragraphs.
-  expect(parseBlocks('> a\n> b\n>\n> c')).toEqual([{ kind: 'quote', lines: [[{ text: 'a\nb', kind: 'plain' }], [{ text: 'c', kind: 'plain' }]] }])
+  expect(parseBlocks('> a\n> b\n>\n> c')).toEqual([{ kind: 'quote', lines: ['a', 'b', 'c'].map(text => [{ text, kind: 'plain' }]) }])
   // A list in a quote keeps a row per item, its wrapped lines joined.
   const rows = (md: string) => parseBlocks(md).flatMap(b => (b.kind === 'quote' ? b.lines.map(l => l.map(s => s.text).join('')) : []))
-  expect(rows('> Hi:\n> 1. one\n> more\n> 2. two\n> - three')).toEqual(['Hi:', '1. one\nmore', '2. two', '- three'])
+  expect(rows('> Hi:\n> 1. one\n> more\n> 2. two\n> - three')).toEqual(['Hi:', '1. one', 'more', '2. two', '- three'])
   // A table's cells as plain text; the app's own block gets a fence longer than any inside.
   expect(tableOf('| [a](https://u.dev) | *b* | x<br>y |\n|---|---|---|\n| **c** | _d_ | `e\\|f` |')).toEqual({ header: ['a', 'b', 'x y'], rows: [['c', 'd', 'e|f']] })
   expect(fenceOf('md', 'a\n```\nb')).toBe('````md\na\n```\nb\n````')

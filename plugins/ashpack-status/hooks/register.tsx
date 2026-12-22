@@ -3,17 +3,17 @@ import type { EngineInterface, Register, RenderInput, Timer } from 'claude-code'
 
 import type { Activity, CallKind, ChipId, GitInfo, PullRequest, RepoInfo, Section, StatusData, Turn } from '../types'
 import type { ActivityView } from './activity'
-import { activityView, CALL_ROWS, callsSvg, chartSvg, contextRow, heroAlt, heroRows, heroSvg, kindColor, NO_HISTORY, pagePx, settleCall, startCall, SVG_ROWS, TAG } from './activity'
-import { tilesAlt, tilesSvg, timelineRow, turnLabel, turnOf, withTurn } from './activity'
-import type { Colors, Row, TextSpan } from './format'
-import { addTask, barPx, barSpans, barSvg, callOf, callRowOf, chipBarWidth, CHIP_IDS, chipOrder, CHIPS, chunks, COLORS, editSize, ellipsis, GIT_CHIPS } from './format'
-import { hiddenChipsOf, isBar, isColors, isListed, isUnderPrompt, MARK, moveChip, operationOf, parseGit, parsePr, planFromTodos, popupView, promptTitle } from './format'
-import { printsStash, repoOf, statusChips, statusData, updateTask, wave, waveSvg } from './format'
+import { activityView, CALL_ROWS, NO_HISTORY, pagePx, settleCall, startCall, turnOf, turnSummary, withTurn } from './activity'
+import type { Colors } from './format'
+import { addTask, callOf, CHIP_IDS, chipOrder, CHIPS, COLORS, editSize, ellipsis, GIT_CHIPS, hiddenChipsOf, isColors, isListed, isUnderPrompt, limitAlert } from './format'
+import { MARK, moveChip, operationOf, parseGit, parsePr, planFromTodos, popupView, printsStash, promptTitle, repoOf, statusData, updateTask } from './format'
+import type { PaneInput, Presses, StatusSite } from './draw'
+import { activityDesktop, activityTerminal, drawChips, loader } from './draw'
 
-// AshPack Status. Everything that touches `$` lives in this one file (the engine
-// follows `$` only into functions of the same file):
-//   - status chips: model, branch, context and usage, one row by the prompt. With the
-//     AshPack host on, each chip is lifted into its shared strip; alone, they are a row.
+// AshPack Status. The hooks and every value they keep are here (the engine reads an atom
+// only in the file that names it); what only draws is in draw.tsx:
+//   - status chips: model, branch, context and usage, one row by the prompt, and one message
+//     when the context or a usage limit passes 85%
 //   - compact mode: tool rows hidden, a working popup above the prompt
 //   - a Status page in the AshPack drawer with the two switches; a pane of its own
 //     without the host
@@ -32,10 +32,9 @@ const GIT_MS = 3000
 const GIT = ['git', '--no-optional-locks'] as const
 const GH_MS = 10_000
 const FRAME_MS = 120
+const ALERT_MS = 10_000 // how long a limit's message stays
 const SECOND_MS = 1000
 const PROMPT_CHARS = 200 // what a turn keeps of its prompt
-const LOADER_PX = 120 // the desktop loader's width, in CSS pixels
-const LOADER_CELLS = 12 // the terminal loader's width at most
 const BLUE = COLORS.blue
 const COMPACT_KEY = 'compact' // $.store keys: toggles survive sessions
 const STATUS_KEY = 'statusOn'
@@ -120,6 +119,9 @@ async function writeStatus($: EngineInterface, change: (held: StatusData | null)
   if (JSON.stringify(change(held)) !== JSON.stringify(held)) await update($, status, change)
 }
 
+// The limits already told about, each once until it falls back under; a reload tells again.
+let warned: readonly string[] = []
+
 async function loadStatus($: EngineInterface): Promise<void> {
   const [isOn, hidden, held] = await Promise.all([read($, statusOn), read($, hiddenChips), read($, status)])
   const wants = isOn ? CHIP_IDS.filter(id => !hidden.includes(id)) : []
@@ -128,6 +130,9 @@ async function loadStatus($: EngineInterface): Promise<void> {
   const porcelain = readsGit ? run($, [...GIT, 'status', '--porcelain=v2', '--branch', '--show-stash']).then(out => (out === null ? null : parseGit(out))) : (held?.git ?? null)
   const [model, usage, cwd, now, git] = await Promise.all([$.session.model(), $.session.usage(), $.session.cwd(), $.clock.now(), porcelain])
   await writeStatus($, s => statusData({ model, effort, usage, git, cwd, repo: s?.repo ?? {} }))
+  const alert = limitAlert(usage.context.percent, usage.rateLimits, warned, now)
+  warned = alert.warned
+  if (alert.text) $.ui.toast(alert.text, { timeoutMs: ALERT_MS })
   if (!readsGit) return
   if (!git) return writeStatus($, s => s && { ...s, repo: {} })
   // The repo chips' data after, so they never hold up the others; the PR's last, when `gh`
@@ -168,53 +173,6 @@ function refreshStatus($: EngineInterface): void {
     })
 }
 
-type StatusSite = RenderInput<'PromptHint'> | RenderInput<'AbovePrompt'>
-type PaneInput = RenderInput<'Pane'>
-type Site = StatusSite | PaneInput
-
-// A span of text, as a chip, a row or the Activity page draws it.
-function spanText($: EngineInterface, e: Site, sp: TextSpan, key: string) {
-  const { Text } = $.ui.resolve(e)
-  return <Text key={key} color={sp.color} dimColor={sp.dim} bold={sp.bold}>{sp.text}</Text>
-}
-
-// A row: its spans cut to fit (in `width` when given), what sits at its right after them.
-function rowView($: EngineInterface, e: Site, row: Row, key: string, width?: number) {
-  const { Box, Text } = $.ui.resolve(e)
-  const spans = <Text wrap="truncate-end">{row.spans.map((sp, i) => spanText($, e, sp, `${key}-${i}`))}</Text>
-  return (
-    <Box key={key} justifyContent="space-between" columnGap={1}>
-      {width === undefined ? spans : <Box width={width}>{spans}</Box>}
-      {row.right ? spanText($, e, row.right, `${key}-right`) : null}
-    </Box>
-  )
-}
-
-// The chips as a tree. The desktop: one strip, the bars as images (its font sets the
-// segment glyphs at odd heights), wide gaps between the chips. The terminal: a spaced
-// row of text. Both wrap when the row is short.
-function drawChips($: EngineInterface, e: StatusSite, data: StatusData, now: number, total: number, colors: Colors, shown: readonly ChipId[]) {
-  const { Box, Text } = $.ui.resolve(e)
-  const isTerminal = e.surface === 'terminal'
-  const chips = statusChips(data, now, chipBarWidth(total), colors, isTerminal, shown)
-  // Svg is not in the terminal's table: resolved only off it.
-  const Svg = e.surface === 'terminal' ? null : $.ui.resolve(e).Svg
-  return (
-    <Box flexWrap="wrap" columnGap={isTerminal ? 2 : 3} rowGap={isTerminal ? 0 : 1}>
-      {chips.map(({ id, cell }, c) => (
-        <Box key={`ashpack-chip:${id}`} alignItems="center">
-          {cell.map((sp, i) => {
-            const key = `cell-${c}-${i}`
-            if (!isBar(sp)) return spanText($, e, sp, key)
-            if (isTerminal || !Svg) return <Text key={key}>{barSpans(sp).map((t, j) => spanText($, e, t, `${key}-${j}`))}</Text>
-            return <Svg key={key} source={barSvg(sp.bar, sp.width, sp.color)} alt={`${Math.round(sp.bar)}%`} width={barPx(sp.width)} height={7} />
-          })}
-        </Box>
-      ))}
-    </Box>
-  )
-}
-
 // Everything the chips read, in one go; the last, the chips turned on, in their order.
 async function statusInputs($: EngineInterface): Promise<[boolean, StatusData | null, number, Colors, ChipId[]]> {
   const [isOn, data, now, colors, order, hidden] = await Promise.all([read($, statusOn), read($, status), $.clock.now(), colorsOf($), read($, orderedChips), read($, hiddenChips)])
@@ -238,8 +196,6 @@ const colorsOf = async ($: EngineInterface): Promise<Colors> => (await skinColor
 let frames: Timer | undefined // the terminal popup's wave
 let seconds: Timer | undefined // the terminal Activity page's running time
 let terminalSeen = false // a terminal has drawn: the wave has a reader
-// The history's turn count, kept here so a turn's start reads no history; read once after a
-// load (a hot reload keeps the history, not this).
 
 // A timer that bumps a counter, which draws again whatever reads it. The timer is the
 // counter's only writer, so it writes straight, no read first.
@@ -283,17 +239,6 @@ async function recordTurn($: EngineInterface, e: { durationMs: number; reason: T
 async function clearHistory($: EngineInterface): Promise<void> {
   await resetActivity($)
   await Promise.all([update($, history, () => NO_HISTORY), update($, shownTurn, () => null), showCalls($, 'all')])
-}
-
-// The running section's loader: redrawn per frame on the terminal; an SVG that
-// animates itself elsewhere, so the desktop never redraws for it.
-function loader($: EngineInterface, e: RenderInput<'AbovePrompt'>, f: number, cells: number, color: string) {
-  if (e.surface !== 'terminal') {
-    const { Svg } = $.ui.resolve(e)
-    return <Svg key="loader" source={waveSvg(color, LOADER_PX)} alt="Working" />
-  }
-  const { Text } = $.ui.resolve(e)
-  return <Text key="loader" color={color}>{wave(f, Math.min(cells, LOADER_CELLS))}</Text>
 }
 
 // The working popup, half the band wide: the running step with the loader beside it, and a
@@ -370,105 +315,11 @@ async function showCalls($: EngineInterface, filter: CallKind | 'all'): Promise<
   if (limit !== CALL_ROWS) await update($, callLimit, () => CALL_ROWS)
 }
 
-// The kinds of the turn in view as filters for its calls (All first); the one on, bright. On
-// the terminal each has a key: its card's letter, `l` for All.
-function callFilters($: EngineInterface, e: PaneInput, v: ActivityView) {
-  const { Box, Button } = $.ui.resolve(e)
-  if (!v.shown || v.kinds.length === 0) return null
-  const all = { id: 'all' as const, label: `All ${v.shown.calls.length}`, hotkey: 'l' }
-  return (
-    <Box key="activity-filters" flexWrap="wrap" columnGap={2}>
-      {[all, ...v.kinds.map(k => ({ id: k.kind, label: `${k.label} ${k.count}`, hotkey: k.hotkey }))].map(k => (
-        <Button key={`filter-${k.id}`} plain {...(e.surface === 'terminal' ? { hotkey: k.hotkey } : {})} dimColor={k.id !== v.kind} label={k.label} onPress={() => showCalls($, k.id)} />
-      ))}
-    </Box>
-  )
-}
-
-// The calls before the ones listed, as a button that lists CALL_ROWS more.
-function moreCalls($: EngineInterface, e: PaneInput, v: ActivityView) {
-  const { Button } = $.ui.resolve(e)
-  const label = `+ ${v.earlier} earlier · show ${Math.min(CALL_ROWS, v.earlier)} more`
-  return v.earlier > 0 ? <Button key="activity-more" plain dimColor label={label} onPress={() => update($, callLimit, n => n + CALL_ROWS)} /> : null
-}
-
-// Every kept turn, the newest first, each a button that brings it into view.
-function turnRows($: EngineInterface, e: PaneInput, v: ActivityView, chars: number) {
-  const { Box, Button } = $.ui.resolve(e)
-  return (
-    <Box key="activity-turns" flexDirection="column">
-      {[...v.bars].reverse().map(b => {
-        const isLive = 'isLive' in b
-        const mark = b.n === v.shown?.n ? '▸' : isLive ? '●' : ' '
-        return <Button key={`turn-${b.n}`} plain dimColor={b.n !== v.shown?.n} label={`${mark} ${turnLabel({ ...b, ms: isLive ? undefined : b.ms }, chars - 2)}`} onPress={() => showTurn($, isLive ? null : b.n)} />
-      })}
-    </Box>
-  )
-}
-
-function activityBack($: EngineInterface, e: PaneInput) {
-  const { Button } = $.ui.resolve(e)
-  return <Button key="activity-now" plain {...(e.surface === 'terminal' ? { hotkey: 'b' } : {})} label="← Back to now" onPress={() => showTurn($, null)} />
-}
-
-// The desktop: SVG cards (the head, the calls, the tiles, the chart), the filters and the
-// turns as buttons between them, since a drawing takes no presses. The cards take no size:
-// each is its markup's own, shrunk to fit a narrower pane. A long list of calls is several
-// cards, each small enough for the desktop to draw.
-function activityDesktop($: EngineInterface, e: PaneInput, v: ActivityView, w: number) {
-  if (e.surface === 'terminal') return null
-  const { Box, Svg, Text } = $.ui.resolve(e)
-  return (
-    <Box key="ashpack-page:Activity" flexDirection="column" rowGap={1}>
-      {v.pick !== null ? activityBack($, e) : null}
-      <Svg key="activity-hero" source={heroSvg(v.shown, v.c, w).source} alt={heroAlt(v.shown)} />
-      {callFilters($, e, v)}
-      {moreCalls($, e, v)}
-      {chunks(v.calls, SVG_ROWS).map((part, i) => (
-        <Svg key={`activity-calls-${i}`} source={callsSvg(part, 0, v.c, w).source} alt={part.map(x => `${x.state} ${x.kind} ${ellipsis(x.target, 60)}`).join('; ')} />
-      ))}
-      <Text key="activity-session-head" bold>This session</Text>
-      <Svg key="activity-tiles" source={tilesSvg(v.tiles, v.context, v.c, w).source} alt={tilesAlt(v.tiles)} />
-      {v.bars.length > 0 ? <Svg key="activity-chart" source={chartSvg(v.bars, v.c, w, v.pick).source} alt={`${v.bars.length} turns`} /> : null}
-      {turnRows($, e, v, Math.floor(w / 7.5))}
-    </Box>
-  )
-}
-
-// The terminal: the same page in text, the head in a rounded box.
-function activityTerminal($: EngineInterface, e: PaneInput, v: ActivityView, cols: number) {
-  const { Box, Text } = $.ui.resolve(e)
-  const hero = heroRows(v.shown, v.now, cols - 4, v.c)
-  return (
-    <Box key="ashpack-page:Activity" flexDirection="column" rowGap={1}>
-      {v.pick !== null ? activityBack($, e) : null}
-      <Box key="activity-hero" flexDirection="column" borderStyle="round" borderColor={hero.tone} paddingX={1}>
-        {hero.rows.map((row, i) => rowView($, e, row, `hero-${i}`))}
-      </Box>
-      {callFilters($, e, v)}
-      {v.calls.length > 0 ? (
-        <Box key="activity-calls" flexDirection="column">
-          {moreCalls($, e, v)}
-          {v.calls.map(call => rowView($, e, callRowOf(call, v.c, { text: `${TAG[call.kind].padEnd(5)} `, color: kindColor(call.kind, v.c) }), `call-${call.id}`, Math.max(10, cols - 8)))}
-        </Box>
-      ) : null}
-      <Text bold>This session</Text>
-      <Box key="activity-tiles" flexWrap="wrap" rowGap={1}>
-        {v.tiles.map(t => (
-          <Box key={`tile-${t.label}`} flexDirection="column" width={Math.floor(cols / 3)}>
-            <Text dimColor>
-              {t.label.toUpperCase()}
-              {t.sub ? <Text color={t.sub.color}>{` ${t.sub.text}`}</Text> : null}
-            </Text>
-            <Text bold>{t.value.map((sp, i) => spanText($, e, sp, `v-${t.label}-${i}`))}</Text>
-          </Box>
-        ))}
-      </Box>
-      {v.context !== undefined ? rowView($, e, { spans: contextRow(Math.round(v.context), cols, v.c) }, 'activity-context') : null}
-      {v.bars.length > 0 ? rowView($, e, { spans: timelineRow(v.bars, cols, v.c, v.pick) }, 'activity-timeline') : null}
-      {turnRows($, e, v, cols)}
-    </Box>
-  )
+// The turn in view on the clipboard, as markdown to paste in a chat or a standup.
+async function copySummaryOf($: EngineInterface, e: PaneInput, v: ActivityView): Promise<void> {
+  if (!v.shown) return
+  const r = await $.ui.copy({ text: turnSummary(v.shown, await $.clock.now()), surface: e.surface })
+  $.ui.toast(r.isCopied ? 'Turn summary copied' : 'Could not copy here')
 }
 
 // The Activity page, or its key alone if drawing it fails: one page's fault never costs the
@@ -476,7 +327,13 @@ function activityTerminal($: EngineInterface, e: PaneInput, v: ActivityView, col
 async function activityPage($: EngineInterface, e: PaneInput, columns: number) {
   try {
     const v = await activityInputs($, e)
-    return e.surface === 'terminal' ? activityTerminal($, e, v, columns) : activityDesktop($, e, v, pagePx(columns))
+    const on: Presses = {
+      turn: n => showTurn($, n),
+      kind: k => showCalls($, k),
+      more: () => update($, callLimit, n => n + CALL_ROWS),
+      copy: () => copySummaryOf($, e, v),
+    }
+    return e.surface === 'terminal' ? activityTerminal($, e, v, on, columns) : activityDesktop($, e, v, on, pagePx(columns))
   } catch (err) {
     $.ui.log(`ashpack activity page: ${String(err)}`, { to: 'debug' })
     const { Box } = $.ui.resolve(e)

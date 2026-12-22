@@ -2,7 +2,7 @@
 
 The host. One drawer, shared by every mod that adopts it, so mods stop fighting for the footer.
 
-<p align="center"><img src="../../docs/ashpack.webp" alt="AshPack: the chips gather in one strip above the prompt, the drawer opens with a tab per mod, each mod's page, and the install command" width="880"></p>
+<p align="center"><img src="../../docs/ashpack.webp" alt="AshPack: the drawer opens with a tab per mod, each mod's page, and the install command" width="880"></p>
 
 ## Drawer
 

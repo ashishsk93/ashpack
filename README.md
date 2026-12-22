@@ -9,7 +9,7 @@
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-a87700"></a>
 </p>
 
-<p align="center"><img src="docs/hero.svg" alt="AshPack: the status strip, the working popup, and the drawer with a tab per mod" width="880"></p>
+<p align="center"><img src="docs/hero.svg" alt="AshPack: the status chips, the working popup, and the drawer with a tab per mod" width="880"></p>
 
 ## Why
 
@@ -45,7 +45,7 @@ Update with `claude plugin marketplace update ashpack`, then `claude plugin upda
 
 ## ashpack · the host
 
-<p align="center"><img src="docs/ashpack.webp" alt="AshPack: the chips gather in one strip above the prompt, the drawer opens with a tab per mod, each mod's page, and the install command" width="880"></p>
+<p align="center"><img src="docs/ashpack.webp" alt="AshPack: the drawer opens with a tab per mod, each mod's page, and the install command" width="880"></p>
 
 The drawer (`◆ AshPack ▸` in the footer, or `/ashpack`), with **Home** and a tab per mod; the plugin-order check with its one-click fix. The page shown and the open state are kept across sessions. [Read more.](plugins/ashpack/README.md)
 
@@ -53,7 +53,7 @@ The drawer (`◆ AshPack ▸` in the footer, or `/ashpack`), with **Home** and a
 
 <p align="center"><img src="docs/ashpack-status.webp" alt="ashpack-status: the status chips, compact mode's working popup, the Activity page keeping each turn, and an earlier turn brought back" width="880"></p>
 
-One row of chips: model, branch, context and usage, with segment bars that go green, amber, red. Four repo chips start off: the working tree, lines changed, the last commit, and the pull request with its checks. Compact mode folds the tool rows away and shows a popup with the work in progress, a wave loader beside the running step. The Activity page keeps every turn after the popup closes: the turn in view with its calls, the session's time, calls, lines and spend, a timeline, and a row per turn to bring back. [Read more.](plugins/ashpack-status/README.md)
+One row of chips: model, branch, context and usage, with segment bars that go green, amber, red. Four repo chips start off: the working tree, lines changed, the last commit, and the pull request with its checks. Compact mode folds the tool rows away and shows a popup with the work in progress, a wave loader beside the running step. The Activity page keeps every turn after the popup closes: the turn in view with its calls, the session's time, calls, lines and spend, a timeline, and a row per turn; **Copy summary** takes a turn as markdown. One message says when the context or a usage limit passes 85% to bring back. [Read more.](plugins/ashpack-status/README.md)
 
 ## ashpack-skins · sixteen skins
 

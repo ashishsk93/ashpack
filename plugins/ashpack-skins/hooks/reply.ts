@@ -45,3 +45,8 @@ export const taskRun = (blocks: readonly Block[], i: number): { done: number; to
   const first = list.findIndex(b => b.kind === 'item' && b.check !== undefined)
   return first !== -1 && start + first === i ? { done: checks.filter(Boolean).length, total: checks.length } : null
 }
+
+// What Claude is told while charts draw: context beside the first prompt, never shown.
+export const CHARTS_NOTE =
+  'Charts: this session draws ```mermaid fenced blocks as pictures. It draws flowchart (or graph) TD and LR, sequenceDiagram, stateDiagram-v2, classDiagram, erDiagram, mindmap, pie, xychart-beta with bar and line series, timeline, gantt with YYYY-MM-DD dates, and quadrantChart. ' +
+  'Use one when a flow, an exchange between parts, a share of a whole or a trend reads better as a picture than as prose or a table; otherwise write as usual. Keep flowcharts to about a dozen nodes with short labels, and prefer no subgraphs. Other Mermaid diagram types show as plain code.'

@@ -215,6 +215,32 @@ export const heroRows = (s: Shown | null, now: number, width: number, c: Colors)
   }
 }
 
+const SUMMARY_FILES = 10 // edited files a summary names
+
+// A turn as markdown, for a chat or a standup: what was asked, how it went, its calls by kind,
+// and the files its edits changed (a failed edit changed none).
+export const turnSummary = (s: Shown, now: number): string => {
+  const edits = s.calls.filter(x => x.kind === 'edit' && x.state === 'ok')
+  const files = [...new Set(edits.map(x => x.target))].map(path => {
+    const own = edits.filter(x => x.target === path)
+    const sum = (k: 'added' | 'removed') => own.reduce((n, x) => n + (x[k] ?? 0), 0)
+    return `  - \`${path}\` +${sum('added')} −${sum('removed')}`
+  })
+  const failed = s.calls.filter(x => x.state === 'failed').length
+  const kinds = cardCounts(s.calls).map(k => `${k.label} ${k.count}`).join(', ')
+  const time = lasted(s.isLive ? now - s.startedAt : (s.ms ?? 0))
+  const word = s.isLive ? 'Working' : { answer: 'Done', aborted: 'Interrupted', refusal: 'Refused', error: 'Failed' }[s.outcome ?? 'answer']
+  const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`
+  return [
+    `**${s.prompt || `Turn ${s.n}`}**`,
+    '',
+    `- ${[word, time, ...(s.costUsd !== undefined ? [money(s.costUsd)] : [])].join(' · ')}`,
+    ...(s.calls.length > 0 ? [`- ${count(s.calls.length, 'tool call')}: ${kinds}${failed > 0 ? ` (${failed} failed)` : ''}`] : []),
+    ...(files.length > 0 ? [`- ${count(files.length, 'file')} changed:`, ...files.slice(0, SUMMARY_FILES)] : []),
+    ...(files.length > SUMMARY_FILES ? [`  - and ${files.length - SUMMARY_FILES} more`] : []),
+  ].join('\n')
+}
+
 // The context's fill as a bar of `cols`' room, and the turns as a row of bars.
 export const contextRow = (pct: number, cols: number, c: Colors): TextSpan[] => {
   const [lit, track] = bar(pct, Math.max(8, Math.min(24, cols - 16)))

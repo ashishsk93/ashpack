@@ -1,15 +1,15 @@
 // A small markdown reader for skinned replies: blocks, and inline spans to color. A table
 // comes out whole, as its lines, for the table card and grid to read.
 
-// Bold and italic are marks on a span, so `**`code`**` stays code, in bold.
-export type Inline = { text: string; kind: 'plain' | 'code' | 'link'; href?: string; bold?: true; italic?: true }
+// Bold, italic and struck are marks on a span, so `**`code`**` stays code, in bold.
+export type Inline = { text: string; kind: 'plain' | 'code' | 'link'; href?: string; bold?: true; italic?: true; struck?: true }
 
 export type Block =
   | { kind: 'heading'; level: number; spans: Inline[] }
   | { kind: 'para'; spans: Inline[] }
   // indent: the columns before its marker, under its parent's own text. check: a task item, done or not.
   | { kind: 'item'; marker: string; indent: number; spans: Inline[]; check?: boolean }
-  | { kind: 'quote'; lines: Inline[][] } // its paragraphs, a row each
+  | { kind: 'quote'; lines: Inline[][] } // a row per line
   | { kind: 'alert'; type: AlertType; lines: Inline[][] }
   | { kind: 'code'; lang: string; code: string; isClosed: boolean }
   | { kind: 'rule' }
@@ -29,16 +29,42 @@ const QUOTE = /^\s*>\s?(.*)$/
 const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/
 const TABLE_SEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/
 
-// Code ticks, **bold**, __bold__, [links](url), *italic* and _italic_ (not inside snake_case).
-const INLINE = /(`+)([^`]+?)\1|\*\*(.+?)\*\*|__([^_]+?)__|\[([^\]]+)\]\(([^)\s]+)\)|(?<![\w*])\*([^*\s][^*]*?)\*(?![\w*])|(?<!\w)_([^_\s][^_]*?)_(?!\w)/gs
+// Backslash escapes, code ticks, ***both***, **bold**, __bold__, ~~struck~~, <https://url>,
+// [links](url) and ![images](url), *italic* and _italic_ (not inside snake_case). An address
+// may hold one level of brackets, and a title after it is dropped.
+const INLINE = new RegExp(
+  [
+    /\\(?<escaped>[!-/:-@[-`{-~])/,
+    /(?<ticks>`+)(?<code>[^`]+?)\k<ticks>/,
+    /\*\*\*(?<both>.+?)\*\*\*/,
+    /\*\*(?<bold>.+?)\*\*|__(?<bold2>[^_]+?)__/,
+    /~~(?<struck>.+?)~~/,
+    /<(?<address>https?:\/\/[^\s<>]+)>/,
+    /(?<image>!)?\[(?<label>[^\]]*)\]\((?<href>(?:[^()\s]|\([^()\s]*\))+)(?:\s+"[^"]*")?\)/,
+    /(?<![\w*])\*(?<italic>[^*\s][^*]*?)\*(?![\w*])|(?<!\w)_(?<italic2>[^_\s][^_]*?)_(?!\w)/,
+  ]
+    .map(r => r.source)
+    .join('|'),
+  'gs',
+)
+
+const marked = (text: string, marks: Pick<Inline, 'bold' | 'italic' | 'struck'>): Inline[] => parseInline(text).map(s => ({ ...s, ...marks }))
 
 const spansOf = (m: RegExpMatchArray): Inline[] => {
-  if (m[2] !== undefined) return [{ text: m[2], kind: 'code' }]
-  // A link draws its label as one run of text, the label's own marks and line breaks off.
-  if (m[5] !== undefined) return [{ text: parseInline(m[5]).map(s => s.text).join('').replace(/\n/g, ' '), kind: 'link', href: m[6] }]
-  const bold = m[3] ?? m[4]
-  if (bold !== undefined) return parseInline(bold).map((s): Inline => ({ ...s, bold: true }))
-  return parseInline(m[7] ?? m[8] ?? '').map((s): Inline => ({ ...s, italic: true }))
+  const g = m.groups ?? {}
+  if (g.escaped !== undefined) return [{ text: g.escaped, kind: 'plain' }]
+  if (g.code !== undefined) return [{ text: g.code, kind: 'code' }]
+  if (g.address !== undefined) return [{ text: g.address, kind: 'link', href: g.address }]
+  // A link draws its label as one run of text, the label's own marks and line breaks off; an
+  // image, as a link to it.
+  if (g.href !== undefined) {
+    const label = parseInline(g.label ?? '').map(s => s.text).join('').replace(/\n/g, ' ')
+    return [{ text: label || (g.image ? 'image' : g.href), kind: 'link', href: g.href }]
+  }
+  if (g.both !== undefined) return marked(g.both, { bold: true, italic: true })
+  if (g.struck !== undefined) return marked(g.struck, { struck: true })
+  const bold = g.bold ?? g.bold2
+  return bold !== undefined ? marked(bold, { bold: true }) : marked(g.italic ?? g.italic2 ?? '', { italic: true })
 }
 
 export const parseInline = (text: string): Inline[] => {
@@ -66,29 +92,17 @@ const fenced = (lines: readonly string[], i: number, f: RegExpExecArray) => {
   return { block, next: end + 1 }
 }
 
-// A run of `>` lines from line `i`: an alert when it opens with `[!NOTE]` and the like, its
-// lines as they are; else a quote, a row per paragraph with its line breaks kept.
+const untab = (line: string): string => line.replace(/\t/g, '    ')
+
+// A run of `>` lines from line `i`, a row each: an alert when it opens with `[!NOTE]` and the
+// like, else a quote.
 const quoted = (lines: readonly string[], i: number) => {
   const rest = lines.slice(i + 1).findIndex(l => !QUOTE.test(l))
   const end = rest === -1 ? lines.length : i + 1 + rest
-  const body = lines.slice(i, end).map(l => QUOTE.exec(l)?.[1] ?? '')
+  const body = lines.slice(i, end).map(l => untab(QUOTE.exec(l)?.[1] ?? '').trimEnd())
   const alert = ALERT.exec(body[0] ?? '')
-  const block: Block = alert
-    ? {
-        kind: 'alert',
-        type: (alert[1] ?? 'note').toLowerCase() as AlertType,
-        lines: [alert[2] ?? '', ...body.slice(1)].filter(l => l.trim() !== '').map(parseInline),
-      }
-    : {
-        kind: 'quote',
-        lines: body
-          .join('\n')
-          .split(/\n\s*\n/)
-          // A list item starts its own row; other lines go on in the row above.
-          .flatMap(para => para.split(/\n(?=\s*(?:[-*+]|\d+[.)])\s)/).map(row => row.split('\n').map(l => l.trim()).join('\n').trim()))
-          .filter(para => para !== '')
-          .map(parseInline),
-      }
+  const rows = (alert ? [alert[2] ?? '', ...body.slice(1)] : body).filter(l => l.trim() !== '').map(parseInline)
+  const block: Block = alert ? { kind: 'alert', type: (alert[1] ?? 'note').toLowerCase() as AlertType, lines: rows } : { kind: 'quote', lines: rows }
   return { block, next: end }
 }
 
@@ -98,8 +112,6 @@ type Open = { lines: string[]; isItem: boolean; close: (spans: Inline[]) => Bloc
 // The items a list line may nest in, outermost first: where each was written, and where its
 // own text is drawn.
 type Parent = { column: number; text: number }
-
-const untab = (line: string): string => line.replace(/\t/g, '    ')
 
 // The reply as blocks. Line breaks stay as written, so a copy of the drawing keeps them.
 export const parseBlocks = (md: string): Block[] => {
