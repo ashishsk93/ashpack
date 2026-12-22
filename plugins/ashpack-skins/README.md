@@ -14,7 +14,7 @@ In the transcript a skin recolors text only and paints no backgrounds; the cards
 | Runs of calls | One row, the most frequent kind first: `Read 3 · Run 2` | Claude Code's own |
 | Edits | A diff card: `+N −M`, changed lines in green and red | Claude Code's own |
 | Shell commands | A terminal card: status, output, stderr apart, long output folded, Copy | Claude Code's own |
-| Tables in replies | A card, with Copy | An outlined grid |
+| Tables in replies | A card, with Copy | An outlined grid, with Copy |
 | Code in replies | A card with line numbers and colouring, with Copy | Coloured in the skin's palette, with Copy |
 | Shell code (` ```bash `) | The app's own block, so its Run button stays | Coloured in the skin's palette, with Copy |
 | ` ```diff ` in replies | The diff card, with Copy and **Copy new** (the code after the change) | Added lines green, removed red, the same two copies |
@@ -25,6 +25,10 @@ In the transcript a skin recolors text only and paints no backgrounds; the cards
 | Your prompts | A rounded outline sized to what you typed | The same |
 
 Cards are still: the desktop app keeps a message's first drawing and re-mounts it on every layout change, so an entry animation would replay each time. With ashpack-status' compact mode on, tool rows are not drawn. The stored conversation does not change, and the model reads nothing new except the charts note below.
+
+### Copying a reply
+
+Line breaks stay where Claude wrote them and bullets draw as `-`, so selected text pastes as markdown, which Slack can format. On the terminal nested items carry their indent as spaces (a selection there holds no tabs; a code block's Copy keeps them). For a whole reply with its bold, links and tables, use Claude Code's `/copy`: it takes the reply's markdown.
 
 ### Limits
 

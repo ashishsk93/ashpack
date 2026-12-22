@@ -386,8 +386,9 @@ function chartTree($: EngineInterface, e: RenderInput<'AssistantMessage'>, p: Pa
 
 // A table on the terminal: an outline, the column names in the accent, the cells lined up.
 // A cell too long for its column wraps; then a rule parts the rows, so each reads as one.
-function tableGrid($: EngineInterface, e: RenderInput<'AssistantMessage'>, p: Palette, t: Table) {
-  const { Box, Text } = $.ui.resolve(e)
+// A Copy under it takes the markdown, not the drawn grid.
+function tableGrid($: EngineInterface, e: RenderInput<'AssistantMessage'>, p: Palette, t: Table, source: string, key: string) {
+  const { Box, Button, Text } = $.ui.resolve(e)
   const widths = columnWidths(t, roomOf(e), 2)
   const line = (cs: string[]) => cs.map((v, c) => v + ' '.repeat(Math.max(0, (widths[c] ?? 3) - cells(v)))).join('  ')
   const head = rowLines(t.header, widths)
@@ -395,20 +396,25 @@ function tableGrid($: EngineInterface, e: RenderInput<'AssistantMessage'>, p: Pa
   const isWrapped = [head, ...body].some(r => r.length > 1)
   const rule = '─'.repeat(widths.reduce((a, w) => a + w, 0) + 2 * (widths.length - 1))
   return (
-    <Box flexDirection="column" borderStyle="round" borderColor={p.muted} paddingX={1} alignSelf="flex-start">
-      {head.map((l, k) => (
-        <Text key={`head-${k}`} color={p.accent} bold>
-          {line(l)}
-        </Text>
-      ))}
-      {body.flatMap((r, i) => [
-        ...(isWrapped ? [<Text key={`rule-${i}`} color={p.muted}>{rule}</Text>] : []),
-        ...r.map((l, k) => (
-          <Text key={`row-${i}-${k}`} color={p.text}>
+    <Box flexDirection="column" alignSelf="flex-start">
+      <Box flexDirection="column" borderStyle="round" borderColor={p.muted} paddingX={1}>
+        {head.map((l, k) => (
+          <Text key={`head-${k}`} color={p.accent} bold>
             {line(l)}
           </Text>
-        )),
-      ])}
+        ))}
+        {body.flatMap((r, i) => [
+          ...(isWrapped ? [<Text key={`rule-${i}`} color={p.muted}>{rule}</Text>] : []),
+          ...r.map((l, k) => (
+            <Text key={`row-${i}-${k}`} color={p.text}>
+              {line(l)}
+            </Text>
+          )),
+        ])}
+      </Box>
+      <Box justifyContent="flex-end">
+        <Button key={`copy-${key}`} plain dimColor label="Copy" onPress={() => copyText($, e, source)} />
+      </Box>
     </Box>
   )
 }
@@ -502,9 +508,15 @@ function replyBlocks($: EngineInterface, e: RenderInput<'AssistantMessage'>, a: 
         // A task item: ✓ done, ○ still to do; the first of a list says how many are done.
         const isTask = b.check !== undefined
         const run = isTask ? taskRun(blocks, i) : null
+        // The terminal's indent is text, so a selection takes it; an app lays it out.
+        const isText = e.surface === 'terminal'
         const row = (
-          <Box paddingLeft={b.depth * 2}>
-            <Text color={isTask ? (b.check ? p.green : p.muted) : p.accent}>{isTask ? (b.check ? '✓' : '○') : b.marker} </Text>
+          <Box paddingLeft={isText ? 0 : b.indent}>
+            <Box flexShrink={0}>
+              <Text color={isTask ? (b.check ? p.green : p.muted) : p.accent}>
+                {`${isText ? ' '.repeat(b.indent) : ''}${isTask ? (b.check ? '✓' : '○') : b.marker} `}
+              </Text>
+            </Box>
             <Box flexShrink={1}>
               <Text color={b.check ? p.muted : p.text}>{spans(b.spans, k, b.check ? p.muted : p.text)}</Text>
             </Box>
@@ -562,7 +574,7 @@ function replyBlocks($: EngineInterface, e: RenderInput<'AssistantMessage'>, a: 
       case 'table': {
         // A card on the desktop (the app's own table when too big for one), an outlined grid on the terminal.
         const table = tableOf(b.text)
-        if (e.surface === 'terminal') return tableGrid($, e, p, table)
+        if (e.surface === 'terminal') return tableGrid($, e, p, table, b.text, k)
         return cardTree($, e, tableSvg(table, p, width), b.text, k) ?? <Markdown text={b.text} />
       }
     }

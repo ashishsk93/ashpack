@@ -76,8 +76,8 @@ test('markdown: inline spans and blocks', () => {
     ['# Title', 'one', 'line', '', '- a', '  - b', '1. c', '> q', '---', '```ts', 'const x = 1', '```', '| h | i |', '|---|---|', '| 1 | 2 |', '', '```py', 'open'].join('\n'),
   )
   expect(blocks.map(b => b.kind)).toEqual(['heading', 'para', 'item', 'item', 'item', 'quote', 'rule', 'code', 'table', 'code'])
-  expect(blocks[1]).toEqual({ kind: 'para', spans: [{ text: 'one line', kind: 'plain' }] })
-  expect(blocks.slice(2, 5).map(b => (b.kind === 'item' ? `${b.marker}${b.depth}` : ''))).toEqual(['•0', '•1', '1.0'])
+  expect(blocks[1]).toEqual({ kind: 'para', spans: [{ text: 'one\nline', kind: 'plain' }] })
+  expect(blocks.slice(2, 5).map(b => (b.kind === 'item' ? `${b.marker}${b.indent}` : ''))).toEqual(['-0', '-2', '1.0'])
   expect(blocks[7]).toEqual({ kind: 'code', lang: 'ts', code: 'const x = 1', isClosed: true })
   expect(blocks[8]).toEqual({ kind: 'table', text: '| h | i |\n|---|---|\n| 1 | 2 |' })
   expect(blocks[9]).toEqual({ kind: 'code', lang: 'py', code: 'open', isClosed: false }) // a fence still streaming
@@ -691,6 +691,36 @@ test('long text wraps instead of ending in …: table cells, code, diff and shel
   expect(terminalSvg(shellOf({ stdout: 'ok', stderr: '', interrupted: false }, 'npm test', false)!, p, 720).source).toContain('>$ npm test<')
 })
 
+test('a reply copies as it was written: line breaks, indents, and markdown bullets', async ($, on) => {
+  const { copied, mount } = await replySetup($, on)
+  const plain = (md: string) => parseBlocks(md).map(b => ('spans' in b ? b.spans.map(s => s.text).join('') : ''))
+  expect(plain('one\ntwo  \n\tthree')).toEqual(['one\ntwo\n    three'])
+  expect(parseInline('**a\nb** [x\ny](https://u.dev)')).toEqual([
+    { text: 'a\nb', kind: 'plain', bold: true },
+    { text: ' ', kind: 'plain' },
+    { text: 'x y', kind: 'link', href: 'https://u.dev' }, // a Link's label holds no line break
+  ])
+  // Nesting by two spaces, four, or a tab: one level each, under the parent's own text.
+  const items = (md: string) => parseBlocks(md).flatMap(b => (b.kind === 'item' ? [`${b.indent}${b.marker}`] : []))
+  for (const tab of ['  ', '    ', '\t']) expect(items(`- a\n${tab}* b\n${tab}${tab}- c\n- d`)).toEqual(['0-', '2-', '4-', '0-'])
+  expect(items('1. a\n   - b\n10. c\n    - d')).toEqual(['01.', '3-', '010.', '4-'])
+  expect(items('- a\n\ntext\n\n  - b')).toEqual(['0-', '0-']) // a paragraph ends the list
+
+  // On the terminal a row's text is the markdown line: indent, marker, words.
+  type Node = { props?: { children?: unknown }; children?: unknown }
+  const textOf = (n: unknown): string => (typeof n === 'string' ? n : Array.isArray(n) ? n.map(textOf).join('') : textOf((n as Node | null)?.children ?? ''))
+  const list = await mount('terminal', '- a\n\t- b')
+  expect(textOf(await list.drawn())).toBe('- a  - b')
+  expect(JSON.stringify(await list.drawn())).not.toContain('•')
+  await list.unmount()
+
+  const table = '| a | b |\n|---|---|\n| 1 | 2 |'
+  const grid = await mount('terminal', table)
+  await grid.press({ key: 'copy-block-0' })
+  expect(copied.at(-1)).toBe(table)
+  await grid.unmount()
+})
+
 test('control characters never reach a card: escapes, links, progress output', () => {
   const p = SKINS[0]!.dark
   expect(clean('\u001b(B\u001b[m\u0007ok\u001b[1;31m!\u001b[0m\u009b￾\t\n')).toBe('ok!\t\n') // tabs and newlines stay
@@ -722,12 +752,12 @@ test('markdown: marks nest, fences take info and longer runs, items and quotes g
   const listed = parseBlocks(['1. Run it:', '   ```sh', '   npm test', '     --watch', '   ```', '- one', '  goes on', '- two'].join('\n'))
   expect(listed.map(b => b.kind)).toEqual(['item', 'code', 'item', 'item'])
   expect(listed[1]).toEqual({ kind: 'code', lang: 'sh', code: 'npm test\n  --watch', isClosed: true })
-  expect(listed[2]).toMatchObject({ kind: 'item', spans: [{ text: 'one goes on', kind: 'plain' }] })
+  expect(listed[2]).toMatchObject({ kind: 'item', spans: [{ text: 'one\ngoes on', kind: 'plain' }] })
   // `>` lines are one quote, a bare `>` between its paragraphs.
-  expect(parseBlocks('> a\n> b\n>\n> c')).toEqual([{ kind: 'quote', lines: [[{ text: 'a b', kind: 'plain' }], [{ text: 'c', kind: 'plain' }]] }])
+  expect(parseBlocks('> a\n> b\n>\n> c')).toEqual([{ kind: 'quote', lines: [[{ text: 'a\nb', kind: 'plain' }], [{ text: 'c', kind: 'plain' }]] }])
   // A list in a quote keeps a row per item, its wrapped lines joined.
   const rows = (md: string) => parseBlocks(md).flatMap(b => (b.kind === 'quote' ? b.lines.map(l => l.map(s => s.text).join('')) : []))
-  expect(rows('> Hi:\n> 1. one\n> more\n> 2. two\n> - three')).toEqual(['Hi:', '1. one more', '2. two', '- three'])
+  expect(rows('> Hi:\n> 1. one\n> more\n> 2. two\n> - three')).toEqual(['Hi:', '1. one\nmore', '2. two', '- three'])
   // A table's cells as plain text; the app's own block gets a fence longer than any inside.
   expect(tableOf('| [a](https://u.dev) | *b* | x<br>y |\n|---|---|---|\n| **c** | _d_ | `e\\|f` |')).toEqual({ header: ['a', 'b', 'x y'], rows: [['c', 'd', 'e|f']] })
   expect(fenceOf('md', 'a\n```\nb')).toBe('````md\na\n```\nb\n````')

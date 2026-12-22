@@ -7,7 +7,8 @@ export type Inline = { text: string; kind: 'plain' | 'code' | 'link'; href?: str
 export type Block =
   | { kind: 'heading'; level: number; spans: Inline[] }
   | { kind: 'para'; spans: Inline[] }
-  | { kind: 'item'; marker: string; depth: number; spans: Inline[]; check?: boolean } // check: a task item, done or not
+  // indent: the columns before its marker, under its parent's own text. check: a task item, done or not.
+  | { kind: 'item'; marker: string; indent: number; spans: Inline[]; check?: boolean }
   | { kind: 'quote'; lines: Inline[][] } // its paragraphs, a row each
   | { kind: 'alert'; type: AlertType; lines: Inline[][] }
   | { kind: 'code'; lang: string; code: string; isClosed: boolean }
@@ -29,12 +30,12 @@ const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/
 const TABLE_SEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/
 
 // Code ticks, **bold**, __bold__, [links](url), *italic* and _italic_ (not inside snake_case).
-const INLINE = /(`+)([^`]+?)\1|\*\*(.+?)\*\*|__([^_]+?)__|\[([^\]]+)\]\(([^)\s]+)\)|(?<![\w*])\*([^*\s][^*]*?)\*(?![\w*])|(?<!\w)_([^_\s][^_]*?)_(?!\w)/g
+const INLINE = /(`+)([^`]+?)\1|\*\*(.+?)\*\*|__([^_]+?)__|\[([^\]]+)\]\(([^)\s]+)\)|(?<![\w*])\*([^*\s][^*]*?)\*(?![\w*])|(?<!\w)_([^_\s][^_]*?)_(?!\w)/gs
 
 const spansOf = (m: RegExpMatchArray): Inline[] => {
   if (m[2] !== undefined) return [{ text: m[2], kind: 'code' }]
-  // A link draws its label as one run of text, the label's own marks off.
-  if (m[5] !== undefined) return [{ text: parseInline(m[5]).map(s => s.text).join(''), kind: 'link', href: m[6] }]
+  // A link draws its label as one run of text, the label's own marks and line breaks off.
+  if (m[5] !== undefined) return [{ text: parseInline(m[5]).map(s => s.text).join('').replace(/\n/g, ' '), kind: 'link', href: m[6] }]
   const bold = m[3] ?? m[4]
   if (bold !== undefined) return parseInline(bold).map((s): Inline => ({ ...s, bold: true }))
   return parseInline(m[7] ?? m[8] ?? '').map((s): Inline => ({ ...s, italic: true }))
@@ -66,7 +67,7 @@ const fenced = (lines: readonly string[], i: number, f: RegExpExecArray) => {
 }
 
 // A run of `>` lines from line `i`: an alert when it opens with `[!NOTE]` and the like, its
-// lines as they are; else a quote, its lines joined into paragraphs as markdown reads them.
+// lines as they are; else a quote, a row per paragraph with its line breaks kept.
 const quoted = (lines: readonly string[], i: number) => {
   const rest = lines.slice(i + 1).findIndex(l => !QUOTE.test(l))
   const end = rest === -1 ? lines.length : i + 1 + rest
@@ -83,8 +84,8 @@ const quoted = (lines: readonly string[], i: number) => {
         lines: body
           .join('\n')
           .split(/\n\s*\n/)
-          // A list item starts its own row; other lines join the row above.
-          .flatMap(para => para.split(/\n(?=\s*(?:[-*+]|\d+[.)])\s)/).map(row => row.split('\n').map(l => l.trim()).join(' ').trim()))
+          // A list item starts its own row; other lines go on in the row above.
+          .flatMap(para => para.split(/\n(?=\s*(?:[-*+]|\d+[.)])\s)/).map(row => row.split('\n').map(l => l.trim()).join('\n').trim()))
           .filter(para => para !== '')
           .map(parseInline),
       }
@@ -94,13 +95,20 @@ const quoted = (lines: readonly string[], i: number) => {
 // The paragraph or list item still taking lines: its spans are read once it closes.
 type Open = { lines: string[]; isItem: boolean; close: (spans: Inline[]) => Block }
 
-// The reply as blocks.
+// The items a list line may nest in, outermost first: where each was written, and where its
+// own text is drawn.
+type Parent = { column: number; text: number }
+
+const untab = (line: string): string => line.replace(/\t/g, '    ')
+
+// The reply as blocks. Line breaks stay as written, so a copy of the drawing keeps them.
 export const parseBlocks = (md: string): Block[] => {
   const lines = md.split('\n')
   const blocks: Block[] = []
   let open: Open | null = null
+  let parents: Parent[] = []
   const flush = () => {
-    if (open) blocks.push(open.close(parseInline(open.lines.join(' '))))
+    if (open) blocks.push(open.close(parseInline(open.lines.join('\n'))))
     open = null
   }
   for (let i = 0; i < lines.length; i++) {
@@ -123,6 +131,7 @@ export const parseBlocks = (md: string): Block[] => {
     }
     const heading = HEADING.exec(line)
     const item = ITEM.exec(line)
+    if (!item && /^\S/.test(line)) parents = [] // text at the margin ends the list
     if (line.trim() === '') flush()
     else if (heading) {
       flush()
@@ -132,13 +141,17 @@ export const parseBlocks = (md: string): Block[] => {
       blocks.push({ kind: 'rule' })
     } else if (item) {
       flush()
-      const marker = item[2] ?? '-'
+      const source = item[2] ?? '-'
+      const marker = /\d/.test(source) ? source : '-' // not `•`, which is no markdown where it is pasted
       const task = TASK.exec(item[3] ?? '')
-      const depth = Math.floor((item[1]?.length ?? 0) / 2)
+      const column = untab(item[1] ?? '').length
+      parents = parents.filter(p => column >= p.column + 2)
+      const indent = parents.at(-1)?.text ?? 0
+      parents = [...parents, { column, text: indent + marker.length + 1 }]
       open = {
         lines: [task ? (task[2] ?? '') : (item[3] ?? '')],
         isItem: true,
-        close: spans => ({ kind: 'item', marker: /\d/.test(marker) ? marker : '•', depth, spans, ...(task ? { check: task[1] !== ' ' } : {}) }),
+        close: spans => ({ kind: 'item', marker, indent, spans, ...(task ? { check: task[1] !== ' ' } : {}) }),
       }
     } else if (QUOTE.test(line)) {
       flush()
@@ -147,10 +160,10 @@ export const parseBlocks = (md: string): Block[] => {
       i = next - 1
     } else if (open !== null && (!open.isItem || /^\s/.test(line))) {
       // A paragraph takes the next line; a list item takes an indented one.
-      open.lines.push(line.trim())
+      open.lines.push(open.isItem ? line.trim() : untab(line).trimEnd())
     } else {
       flush()
-      open = { lines: [line.trim()], isItem: false, close: spans => ({ kind: 'para', spans }) }
+      open = { lines: [untab(line).trimEnd()], isItem: false, close: spans => ({ kind: 'para', spans }) }
     }
   }
   flush()
